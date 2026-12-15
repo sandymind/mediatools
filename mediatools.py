@@ -12,6 +12,8 @@ import sys
 import subprocess
 import urllib.request
 import urllib.error
+import urllib.parse
+import io
 import json
 import zipfile
 import shutil
@@ -19,10 +21,17 @@ import re
 import webbrowser
 
 try:
-    from mutagen.id3 import ID3, TIT2, TPE1, TALB, TRCK, APIC, ID3NoHeaderError
+    from mutagen.id3 import (ID3, TIT2, TPE1, TPE2, TALB, TRCK, TDRC, TCON, APIC,
+                             ID3NoHeaderError)
     HAS_MUTAGEN = True
 except ImportError:
     HAS_MUTAGEN = False
+
+try:
+    from PIL import Image, ImageTk
+    HAS_PIL = True
+except ImportError:
+    HAS_PIL = False
 
 # ── Konstanta ────────────────────────────────────────────────────────────────
 
@@ -33,7 +42,7 @@ os.makedirs(TOOLS_DIR, exist_ok=True)
 
 HEADERS = {"User-Agent": "MediaTools/1.0 (github.com/yt-dlp/yt-dlp)"}
 
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
 SAWERIA_URL = "https://saweria.co/sandymind"
 WEBSITE_URL = "https://sandymind.my.id"
 
@@ -171,6 +180,40 @@ STRINGS = {
         "installed_ok": "{key} installed ✓",
         "fail_prefix": "Failed: {err}",
         "tab_setup": "  ⚙ Setup  ",
+        "tab_tags": "  Tag Editor  ",
+        "tag_add_files": "+ Files",
+        "tag_add_folder": "+ Folder",
+        "tag_missing_hint": "● = missing tags",
+        "tag_title": "Title",
+        "tag_artist": "Artist",
+        "tag_album": "Album",
+        "tag_albumartist": "Album artist",
+        "tag_track": "Track #",
+        "tag_year": "Year",
+        "tag_genre": "Genre",
+        "tag_no_cover": "No cover",
+        "tag_cover_change": "Change",
+        "tag_cover_remove": "Remove",
+        "tag_search": "🔍 Search Online",
+        "tag_results_hint": "Click a result to fill in all fields (and the cover).",
+        "tag_rename": "Rename file to “Artist - Title.mp3”",
+        "tag_save": "💾  Save",
+        "tag_start_hint": "Add MP3 files or a folder to start.",
+        "tag_searching": "Searching online…",
+        "tag_auto_filled": "Missing tags filled from iTunes — check them, then click Save.",
+        "tag_complete": "Tags are complete.",
+        "tag_no_results": "No results online. Edit the search text and try again.",
+        "tag_search_failed": "Online search failed: {err}",
+        "tag_applied": "Result applied — check the fields, then click Save.",
+        "tag_unsaved_status": "Unsaved changes.",
+        "tag_saved": "Saved ✓  {name}",
+        "tag_unsaved_t": "Unsaved changes",
+        "tag_unsaved": "Save the changes to this file first?",
+        "tag_save_failed": "Could not save the file:\n{err}\n\nIf it's open in a music player, close it and try again.",
+        "tag_read_failed": "Could not read tags: {err}",
+        "tag_exists": "A file with that name already exists:\n{name}",
+        "tag_pick_image": "Choose cover image",
+        "tag_pick_mp3": "Choose MP3 files",
     },
     "id": {
         "by": "by Sandy Mind",
@@ -269,6 +312,40 @@ STRINGS = {
         "installed_ok": "{key} berhasil diinstall ✓",
         "fail_prefix": "Gagal: {err}",
         "tab_setup": "  ⚙ Setup  ",
+        "tab_tags": "  Edit Tag  ",
+        "tag_add_files": "+ File",
+        "tag_add_folder": "+ Folder",
+        "tag_missing_hint": "● = tag belum lengkap",
+        "tag_title": "Judul",
+        "tag_artist": "Artis",
+        "tag_album": "Album",
+        "tag_albumartist": "Artis album",
+        "tag_track": "No. track",
+        "tag_year": "Tahun",
+        "tag_genre": "Genre",
+        "tag_no_cover": "Tanpa cover",
+        "tag_cover_change": "Ganti",
+        "tag_cover_remove": "Hapus",
+        "tag_search": "🔍 Cari Online",
+        "tag_results_hint": "Klik hasil untuk mengisi semua kolom (dan cover).",
+        "tag_rename": "Ganti nama file jadi “Artis - Judul.mp3”",
+        "tag_save": "💾  Simpan",
+        "tag_start_hint": "Tambahkan file MP3 atau folder untuk mulai.",
+        "tag_searching": "Mencari online…",
+        "tag_auto_filled": "Tag yang kosong diisi dari iTunes — cek dulu, lalu klik Simpan.",
+        "tag_complete": "Tag sudah lengkap.",
+        "tag_no_results": "Tidak ada hasil online. Ubah kata kunci lalu coba lagi.",
+        "tag_search_failed": "Pencarian online gagal: {err}",
+        "tag_applied": "Hasil dipakai — cek kolomnya, lalu klik Simpan.",
+        "tag_unsaved_status": "Ada perubahan yang belum disimpan.",
+        "tag_saved": "Tersimpan ✓  {name}",
+        "tag_unsaved_t": "Perubahan belum disimpan",
+        "tag_unsaved": "Simpan perubahan file ini dulu?",
+        "tag_save_failed": "File tidak bisa disimpan:\n{err}\n\nKalau sedang dibuka di pemutar musik, tutup dulu lalu coba lagi.",
+        "tag_read_failed": "Gagal membaca tag: {err}",
+        "tag_exists": "Sudah ada file dengan nama itu:\n{name}",
+        "tag_pick_image": "Pilih gambar cover",
+        "tag_pick_mp3": "Pilih file MP3",
     },
 }
 
@@ -1366,7 +1443,414 @@ def _dl_spotify_playlist(url, folder, log_write, progress, prog_var, stop_flag, 
             "names": failed_names if len(failed_names) == len(failed_urls) else sorted(failed_urls)}
 
 
-# ── Tab 4 : Setup ────────────────────────────────────────────────────────────
+# ── Tab 4 : Tag Editor ───────────────────────────────────────────────────────
+
+TAG_FIELDS = [("title", "TIT2"), ("artist", "TPE1"), ("album", "TALB"),
+              ("albumartist", "TPE2"), ("track", "TRCK"), ("year", "TDRC"), ("genre", "TCON")]
+
+# Daftar file di tab Tag Editor; disimpan di level modul supaya tidak hilang saat ganti bahasa
+TAG_FILES = []
+
+
+def read_mp3_tags(path):
+    data = {k: "" for k, _ in TAG_FIELDS}
+    try:
+        tags = ID3(path)
+    except ID3NoHeaderError:
+        return data, None
+    for key, fid in TAG_FIELDS:
+        frame = tags.get(fid)
+        if frame is not None and frame.text:
+            data[key] = str(frame.text[0])
+    apics = tags.getall("APIC")
+    cover = None
+    if apics:
+        cover = next((a for a in apics if a.type == 3), apics[0]).data
+    return data, cover
+
+
+def write_mp3_tags(path, data, cover):
+    try:
+        tags = ID3(path)
+    except ID3NoHeaderError:
+        tags = ID3()
+    frames = {"TIT2": TIT2, "TPE1": TPE1, "TALB": TALB, "TPE2": TPE2,
+              "TRCK": TRCK, "TDRC": TDRC, "TCON": TCON}
+    for key, fid in TAG_FIELDS:
+        tags.delall(fid)
+        val = data.get(key, "").strip()
+        if val:
+            tags.add(frames[fid](encoding=3, text=val))
+    tags.delall("APIC")
+    if cover:
+        mime = "image/png" if cover[:4] == b"\x89PNG" else "image/jpeg"
+        tags.add(APIC(encoding=3, mime=mime, type=3, desc="Cover", data=cover))
+    tags.save(path, v2_version=3)
+
+
+def tags_incomplete(data, cover):
+    return not (data["title"] and data["artist"] and data["album"] and cover)
+
+
+def search_itunes(term, limit=8):
+    q = urllib.parse.urlencode({"term": term, "entity": "song", "limit": limit})
+    req = urllib.request.Request(f"https://itunes.apple.com/search?{q}", headers=HEADERS)
+    with urllib.request.urlopen(req, timeout=15) as r:
+        items = json.loads(r.read().decode("utf-8")).get("results", [])
+    out = []
+    for it in items:
+        num, count = it.get("trackNumber"), it.get("trackCount")
+        art = it.get("artworkUrl100", "")
+        out.append({
+            "title": it.get("trackName", ""),
+            "artist": it.get("artistName", ""),
+            "album": re.sub(r" - (Single|EP)$", "", it.get("collectionName", "")),
+            "albumartist": it.get("collectionArtistName") or it.get("artistName", ""),
+            "track": f"{num}/{count}" if num and count else str(num or ""),
+            "year": (it.get("releaseDate") or "")[:4],
+            "genre": it.get("primaryGenreName", ""),
+            "cover_url": art.replace("100x100bb", "600x600bb"),
+        })
+    return out
+
+
+def guess_search_term(path, data):
+    if data["artist"] and data["title"]:
+        return f'{data["artist"]} {data["title"]}'
+    name = os.path.splitext(os.path.basename(path))[0]
+    name = re.sub(r"[\(\[][^\)\]]*(official|video|mv|m/v|lyric|audio|visuali[sz]er)[^\)\]]*[\)\]]",
+                  "", name, flags=re.I)
+    name = re.sub(r"[_\-]+", " ", name)
+    return re.sub(r"\s+", " ", name).strip()
+
+
+def build_tag_tab(nb):
+    frame = ttk.Frame(nb, padding=12)
+    frame.columnconfigure(1, weight=1)
+    frame.rowconfigure(0, weight=1)
+
+    st = {"idx": None, "cover": None, "dirty": False, "loading": False,
+          "results": [], "photo": None, "complete": {}}
+
+    def ui(fn):
+        try:
+            frame.after(0, fn)
+        except tk.TclError:
+            pass
+
+    # ── Kiri: daftar file ──
+    left = tk.Frame(frame, bg=SM_BG)
+    left.grid(row=0, column=0, sticky="ns", padx=(0, 14))
+    bar = tk.Frame(left, bg=SM_BG)
+    bar.pack(fill="x")
+    btn_files = sm_btn(bar, T("tag_add_files"), accent=False, padx=10, pady=3)
+    btn_files.pack(side="left")
+    btn_folder = sm_btn(bar, T("tag_add_folder"), accent=False, padx=10, pady=3)
+    btn_folder.pack(side="left", padx=6)
+    lst = tk.Listbox(left, width=34, activestyle="none", font=(SM_FONT, 9),
+                     relief="solid", bd=1, exportselection=False,
+                     selectbackground=SM_YELLOW, selectforeground=SM_BLACK)
+    lst.pack(fill="both", expand=True, pady=(6, 2))
+    tk.Label(left, text=T("tag_missing_hint"), bg=SM_BG, fg="#888888",
+             font=(SM_FONT, 8)).pack(anchor="w")
+
+    # ── Kanan: form ──
+    right = tk.Frame(frame, bg=SM_BG)
+    right.grid(row=0, column=1, sticky="nsew")
+    right.columnconfigure(2, weight=1)
+
+    cover_box = tk.Frame(right, width=150, height=150, bg=SM_GREY)
+    cover_box.grid(row=0, column=0, rowspan=5, sticky="nw", padx=(0, 12))
+    cover_box.pack_propagate(False)
+    cover_lbl = tk.Label(cover_box, bg=SM_GREY, fg="#888888", text=T("tag_no_cover"),
+                         font=(SM_FONT, 9))
+    cover_lbl.pack(fill="both", expand=True)
+    cover_info = tk.Label(right, bg=SM_BG, fg="#888888", font=(SM_FONT, 8), text="")
+    cover_info.grid(row=5, column=0, sticky="n")
+    cover_btns = tk.Frame(right, bg=SM_BG)
+    cover_btns.grid(row=6, column=0, sticky="n", pady=(2, 0))
+    btn_cover_change = sm_btn(cover_btns, T("tag_cover_change"), accent=False, padx=8, pady=2)
+    btn_cover_change.pack(side="left")
+    btn_cover_remove = sm_btn(cover_btns, T("tag_cover_remove"), accent=False, padx=8, pady=2)
+    btn_cover_remove.pack(side="left", padx=4)
+
+    vars_ = {}
+    for r, (key, _fid) in enumerate(TAG_FIELDS):
+        tk.Label(right, text=T(f"tag_{key}"), bg=SM_BG, fg=SM_BLACK,
+                 font=(SM_FONT, 9, "bold"), anchor="w").grid(row=r, column=1, sticky="w", pady=2)
+        v = tk.StringVar()
+        url_entry(right, v, 30).grid(row=r, column=2, sticky="ew", pady=2, ipady=2)
+        vars_[key] = v
+
+    srow = tk.Frame(right, bg=SM_BG)
+    srow.grid(row=7, column=0, columnspan=3, sticky="ew", pady=(12, 4))
+    search_var = tk.StringVar()
+    url_entry(srow, search_var, 40).pack(side="left", fill="x", expand=True, ipady=3)
+    btn_search = sm_btn(srow, T("tag_search"), padx=10, pady=3)
+    btn_search.pack(side="left", padx=(6, 0))
+
+    results = tk.Listbox(right, height=5, activestyle="none", font=(SM_FONT, 9),
+                         relief="solid", bd=1, exportselection=False,
+                         selectbackground=SM_YELLOW, selectforeground=SM_BLACK)
+    results.grid(row=8, column=0, columnspan=3, sticky="nsew")
+    right.rowconfigure(8, weight=1)
+    tk.Label(right, text=T("tag_results_hint"), bg=SM_BG, fg="#888888",
+             font=(SM_FONT, 8)).grid(row=9, column=0, columnspan=3, sticky="w")
+
+    bottom = tk.Frame(right, bg=SM_BG)
+    bottom.grid(row=10, column=0, columnspan=3, sticky="ew", pady=(8, 0))
+    rename_var = tk.BooleanVar(value=False)
+    tk.Checkbutton(bottom, text=T("tag_rename"), variable=rename_var, bg=SM_BG, fg=SM_BLACK,
+                   font=(SM_FONT, 9), activebackground=SM_BG,
+                   selectcolor=SM_BG).pack(side="left")
+    btn_save = sm_btn(bottom, T("tag_save"))
+    btn_save.pack(side="right")
+
+    status_var = tk.StringVar(value=T("tag_start_hint"))
+    status_lbl = tk.Label(right, textvariable=status_var, bg=SM_BG, fg="#555555",
+                          font=(SM_FONT, 9), anchor="w", wraplength=520, justify="left")
+    status_lbl.grid(row=11, column=0, columnspan=3, sticky="w", pady=(6, 0))
+
+    editables = [btn_cover_change, btn_cover_remove, btn_search, btn_save]
+
+    def set_status(msg, color="#555555"):
+        status_var.set(msg)
+        status_lbl.config(fg=color)
+
+    def set_enabled(on):
+        for b in editables:
+            b.config(state="normal" if on else "disabled")
+
+    def mark_dirty(*_):
+        if not st["loading"] and st["idx"] is not None:
+            st["dirty"] = True
+
+    for v in vars_.values():
+        v.trace_add("write", mark_dirty)
+
+    def show_cover(data):
+        st["cover"] = data
+        if not data:
+            cover_lbl.config(image="", text=T("tag_no_cover"))
+            cover_info.config(text="")
+            st["photo"] = None
+            return
+        kb = max(1, len(data) // 1024)
+        if HAS_PIL:
+            try:
+                img = Image.open(io.BytesIO(data))
+                size = f"{img.width}×{img.height} · "
+                img.thumbnail((150, 150))
+                st["photo"] = ImageTk.PhotoImage(img)
+                cover_lbl.config(image=st["photo"], text="")
+                cover_info.config(text=f"{size}{kb} KB")
+                return
+            except Exception:
+                pass
+        cover_lbl.config(image="", text="♪")
+        cover_info.config(text=f"{kb} KB")
+
+    def refresh_list():
+        lst.delete(0, "end")
+        for path in TAG_FILES:
+            mark = "  " if st["complete"].get(path, True) else "● "
+            lst.insert("end", mark + os.path.basename(path))
+        if st["idx"] is not None:
+            lst.selection_set(st["idx"])
+            lst.see(st["idx"])
+
+    def add_paths(paths):
+        for p in paths:
+            p = os.path.normpath(p)
+            if p.lower().endswith(".mp3") and p not in TAG_FILES:
+                TAG_FILES.append(p)
+                try:
+                    st["complete"][p] = not tags_incomplete(*read_mp3_tags(p))
+                except Exception:
+                    st["complete"][p] = False
+        refresh_list()
+        if st["idx"] is None and TAG_FILES:
+            lst.selection_set(0)
+            select(0)
+
+    def do_add_files():
+        paths = filedialog.askopenfilenames(title=T("tag_pick_mp3"),
+                                            filetypes=[("MP3", "*.mp3")])
+        if paths:
+            add_paths(paths)
+
+    def do_add_folder():
+        d = filedialog.askdirectory()
+        if d:
+            add_paths(os.path.join(d, f) for f in sorted(os.listdir(d), key=str.lower))
+
+    def load(idx):
+        path = TAG_FILES[idx]
+        st["idx"] = idx
+        results.delete(0, "end")
+        st["results"] = []
+        try:
+            data, cover = read_mp3_tags(path)
+        except Exception as e:
+            set_status(T("tag_read_failed", err=e), SM_RED)
+            set_enabled(False)
+            return
+        set_enabled(True)
+        st["loading"] = True
+        for key, v in vars_.items():
+            v.set(data[key])
+        st["loading"] = False
+        st["dirty"] = False
+        show_cover(cover)
+        search_var.set(guess_search_term(path, data))
+        if tags_incomplete(data, cover):
+            do_search(auto=True)
+        else:
+            set_status(T("tag_complete"))
+
+    def select(idx):
+        if idx == st["idx"]:
+            return
+        if st["dirty"]:
+            ans = messagebox.askyesnocancel(T("tag_unsaved_t"), T("tag_unsaved"))
+            if ans is None:
+                lst.selection_clear(0, "end")
+                lst.selection_set(st["idx"])
+                return
+            if ans and not do_save():
+                lst.selection_clear(0, "end")
+                lst.selection_set(st["idx"])
+                return
+        load(idx)
+
+    def on_list_select(_evt):
+        sel = lst.curselection()
+        if sel:
+            select(sel[0])
+
+    def fetch_cover(url, path):
+        def run():
+            data = _fetch_thumbnail(url)
+
+            def done():
+                if data and st["idx"] is not None and TAG_FILES[st["idx"]] == path:
+                    show_cover(data)
+                    st["dirty"] = True
+            ui(done)
+        run_task(run)
+
+    def apply_result(res, only_missing):
+        for key, v in vars_.items():
+            if res.get(key) and (not only_missing or not v.get().strip()):
+                v.set(res[key])
+        st["dirty"] = True
+        if res.get("cover_url") and (not only_missing or not st["cover"]):
+            fetch_cover(res["cover_url"], TAG_FILES[st["idx"]])
+
+    def do_search(auto=False):
+        term = search_var.get().strip()
+        if not term or st["idx"] is None:
+            return
+        path = TAG_FILES[st["idx"]]
+        set_status(T("tag_searching"))
+        btn_search.config(state="disabled")
+
+        def run():
+            try:
+                res, err = search_itunes(term), None
+            except Exception as e:
+                res, err = [], e
+
+            def done():
+                btn_search.config(state="normal")
+                if st["idx"] is None or TAG_FILES[st["idx"]] != path:
+                    return
+                st["results"] = res
+                results.delete(0, "end")
+                for r in res:
+                    extra = " · ".join(x for x in (r["album"], r["year"]) if x)
+                    results.insert("end", f'{r["artist"]} – {r["title"]}' + (f"   ({extra})" if extra else ""))
+                if err:
+                    set_status(T("tag_search_failed", err=err), SM_RED)
+                elif not res:
+                    set_status(T("tag_no_results"), SM_RED)
+                elif auto:
+                    results.selection_set(0)
+                    apply_result(res[0], only_missing=True)
+                    set_status(T("tag_auto_filled"), "#2563eb")
+                else:
+                    set_status("")
+            ui(done)
+        run_task(run)
+
+    def on_result_click(_evt):
+        sel = results.curselection()
+        if sel and st["results"]:
+            apply_result(st["results"][sel[0]], only_missing=False)
+            set_status(T("tag_applied"), "#2563eb")
+
+    def do_change_cover():
+        p = filedialog.askopenfilename(title=T("tag_pick_image"),
+                                       filetypes=[("Images", "*.jpg *.jpeg *.png")])
+        if p:
+            with open(p, "rb") as f:
+                show_cover(f.read())
+            st["dirty"] = True
+
+    def do_remove_cover():
+        show_cover(None)
+        st["dirty"] = True
+
+    def do_save():
+        if st["idx"] is None:
+            return False
+        path = TAG_FILES[st["idx"]]
+        data = {k: v.get().strip() for k, v in vars_.items()}
+        new_path = path
+        if rename_var.get() and data["artist"] and data["title"]:
+            new_path = os.path.join(os.path.dirname(path),
+                                    _safe_filename(f'{data["artist"]} - {data["title"]}') + ".mp3")
+            if (os.path.normcase(new_path) != os.path.normcase(path)
+                    and os.path.exists(new_path)):
+                messagebox.showerror(T("error"), T("tag_exists", name=os.path.basename(new_path)))
+                return False
+        try:
+            write_mp3_tags(path, data, st["cover"])
+            if new_path != path:
+                os.rename(path, new_path)
+        except Exception as e:
+            messagebox.showerror(T("error"), T("tag_save_failed", err=e))
+            return False
+        st["complete"].pop(path, None)
+        st["complete"][new_path] = not tags_incomplete(data, st["cover"])
+        TAG_FILES[st["idx"]] = new_path
+        st["dirty"] = False
+        refresh_list()
+        set_status(T("tag_saved", name=os.path.basename(new_path)), SM_GREEN)
+        return True
+
+    btn_files.config(command=do_add_files)
+    btn_folder.config(command=do_add_folder)
+    btn_search.config(command=do_search)
+    btn_cover_change.config(command=do_change_cover)
+    btn_cover_remove.config(command=do_remove_cover)
+    btn_save.config(command=do_save)
+    lst.bind("<<ListboxSelect>>", on_list_select)
+    results.bind("<<ListboxSelect>>", on_result_click)
+
+    set_enabled(False)
+    if TAG_FILES:
+        for p in TAG_FILES:
+            try:
+                st["complete"][p] = not tags_incomplete(*read_mp3_tags(p))
+            except Exception:
+                st["complete"][p] = False
+        refresh_list()
+
+    nb.add(frame, text=T("tab_tags"))
+
+
+# ── Tab 5 : Setup ────────────────────────────────────────────────────────────
 
 def build_setup_tab(nb):
     frame = ttk.Frame(nb, padding=24)
@@ -1483,6 +1967,7 @@ def build_ui(root, tab_index=0):
     build_converter_tab(nb)
     build_youtube_tab(nb)
     build_playlist_tab(nb)
+    build_tag_tab(nb)
     build_setup_tab(nb)
     nb.select(tab_index)
 
@@ -1491,8 +1976,8 @@ def main():
     root = tk.Tk()
     root.title("MediaTools — Sandy Mind")
     root.resizable(True, True)
-    root.geometry("580x580")
-    root.minsize(540, 500)
+    root.geometry("800x640")
+    root.minsize(760, 600)
     root.configure(bg=SM_BG)
 
     apply_sm_theme(root)

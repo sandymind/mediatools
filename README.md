@@ -12,6 +12,10 @@ Made by **Sandy Mind** · [sandymind.my.id](https://sandymind.my.id/) · Support
   - Full tags: title, artist, album (the playlist name), track number, and cover art.
   - Songs already in the folder are skipped, so you can run the same playlist again to fetch only new songs.
   - Failed songs are listed at the end, with a **Retry Failed** button that downloads only those. Temporary YouTube rate-limit errors are retried automatically.
+- **Tag Editor**: open MP3 files or a whole folder and edit title, artist, album, album artist, track number, year, genre, and cover art.
+  - Files with incomplete tags are marked ●. Opening one looks the song up online (iTunes) and fills in **only the empty fields** — nothing is saved until you click **Save**.
+  - Search manually and click a result to fill in every field and the cover.
+  - Optionally rename the file to `Artist - Title.mp3` when saving.
 - **English or Bahasa Indonesia**: switch with the **EN | ID** button; the choice is remembered.
 - Downloads run in the background — no command windows pop up.
 
@@ -44,7 +48,7 @@ Requires Python 3.10+.
 build.bat
 ```
 
-The result is `dist\MediaTools.exe`. To run without building: `pip install mutagen`, then `python mediatools.py`.
+The result is `dist\MediaTools.exe`. To run without building: `pip install mutagen pillow`, then `python mediatools.py`.
 
 ## Responsible use
 MediaTools is a front-end for yt-dlp, FFmpeg and spotDL. Only download content you have the right to download, and respect copyright and the terms of service of YouTube and Spotify.

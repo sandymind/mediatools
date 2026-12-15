@@ -13,6 +13,7 @@ import subprocess
 import urllib.request
 import urllib.error
 import urllib.parse
+import base64
 import io
 import json
 import zipfile
@@ -42,7 +43,7 @@ os.makedirs(TOOLS_DIR, exist_ok=True)
 
 HEADERS = {"User-Agent": "MediaTools/1.0 (github.com/yt-dlp/yt-dlp)"}
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 SAWERIA_URL = "https://saweria.co/sandymind"
 WEBSITE_URL = "https://sandymind.my.id"
 
@@ -180,6 +181,14 @@ STRINGS = {
         "installed_ok": "{key} installed ✓",
         "fail_prefix": "Failed: {err}",
         "tab_setup": "  ⚙ Setup  ",
+        "np_btn": "🎵 Now Playing",
+        "np_detecting": "Detecting the song playing on this PC…",
+        "np_none": "No song is playing. Play a song in Spotify, YouTube Music or another player, then try again.",
+        "np_failed": "Couldn't read the song that's playing: {err}",
+        "np_searching": "🎵 {song}  (from {app})\nSearching YouTube Music…",
+        "np_found": "🎵 {song}  (from {app})\n✓ Found on YouTube Music: {match} — click Download.",
+        "np_not_found": "🎵 {song}  (from {app})\nNot found on YouTube Music. Paste a link manually.",
+        "np_exists": "🎵 {song}  (from {app})\n✓ Found on YouTube Music: {match}\nNote: “{name}” is already in the folder — downloading replaces it.",
         "tab_tags": "  Tag Editor  ",
         "tag_add_files": "+ Files",
         "tag_add_folder": "+ Folder",
@@ -312,6 +321,14 @@ STRINGS = {
         "installed_ok": "{key} berhasil diinstall ✓",
         "fail_prefix": "Gagal: {err}",
         "tab_setup": "  ⚙ Setup  ",
+        "np_btn": "🎵 Lagu Diputar",
+        "np_detecting": "Mendeteksi lagu yang sedang diputar di PC ini…",
+        "np_none": "Tidak ada lagu yang diputar. Putar lagu di Spotify, YouTube Music atau pemutar lain, lalu coba lagi.",
+        "np_failed": "Gagal membaca lagu yang diputar: {err}",
+        "np_searching": "🎵 {song}  (dari {app})\nMencari di YouTube Music…",
+        "np_found": "🎵 {song}  (dari {app})\n✓ Ditemukan di YouTube Music: {match} — klik Download.",
+        "np_not_found": "🎵 {song}  (dari {app})\nTidak ditemukan di YouTube Music. Tempel link secara manual.",
+        "np_exists": "🎵 {song}  (dari {app})\n✓ Ditemukan di YouTube Music: {match}\nCatatan: “{name}” sudah ada di folder — download akan menggantinya.",
         "tab_tags": "  Edit Tag  ",
         "tag_add_files": "+ File",
         "tag_add_folder": "+ Folder",
@@ -929,6 +946,141 @@ def build_converter_tab(nb):
     nb.add(frame, text="  MP4 → MP3  ")
 
 
+# ── Now Playing (Windows media session) ─────────────────────────────────────
+
+_NP_PS = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$ProgressPreference = 'SilentlyContinue'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$asTask = ([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' })[0]
+function Await($op, [Type]$type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $null = $t.Wait(5000); $t.Result }
+$null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
+$mgr = Await ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+$cur = $mgr.GetCurrentSession()
+$out = @()
+foreach ($s in $mgr.GetSessions()) {
+  try {
+    $p = Await ($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+    $out += [pscustomobject]@{ app = $s.SourceAppUserModelId; title = $p.Title; artist = $p.Artist; album = $p.AlbumTitle; status = $s.GetPlaybackInfo().PlaybackStatus.ToString(); current = ($cur -ne $null -and $s.SourceAppUserModelId -eq $cur.SourceAppUserModelId) }
+  } catch {}
+}
+ConvertTo-Json -InputObject @($out) -Compress
+"""
+
+_NP_APPS = {"spotify": "Spotify", "chrome": "Chrome", "msedge": "Edge", "firefox": "Firefox",
+            "opera": "Opera", "brave": "Brave", "zunemusic": "Media Player", "vlc": "VLC",
+            "foobar2000": "foobar2000", "aimp": "AIMP", "musicbee": "MusicBee"}
+_BROWSERS = {"Chrome", "Edge", "Firefox", "Opera", "Brave"}
+
+
+def _np_app_name(aumid):
+    low = (aumid or "").lower()
+    for key, name in _NP_APPS.items():
+        if key in low:
+            return name
+    base = re.split(r"[\\!]", aumid or "")[-1]
+    return re.sub(r"\.exe$", "", base, flags=re.I) or "?"
+
+
+def _np_clean(title, artist, app):
+    """Bersihkan judul dari browser/YouTube: buang (Official MV), pisahkan 'Artis - Judul'."""
+    artist = _clean_artist(artist or "")
+    title = re.sub(r"\s*[\(\[][^\)\]]*(official|video|m/v|\bmv\b|lyric|audio|visuali[sz]er|"
+                   r"performance|teaser|4k|hd)[^\)\]]*[\)\]]", "", title or "", flags=re.I)
+    title = re.sub(r"\s*\|.*$", "", title)
+    title = re.sub(r"\s+(official\s+)?(m/v|mv|music video|video|audio)\s*$", "", title, flags=re.I)
+    quoted = re.search(r"[\"“‘']([^\"”’']{2,})[\"”’']", title)
+    if quoted and app in _BROWSERS:
+        before = title[:quoted.start()].strip(" -")
+        title = quoted.group(1)
+        if before:
+            artist = before
+    elif " - " in title and (app in _BROWSERS or not artist):
+        a, t = title.split(" - ", 1)
+        artist, title = a, t
+    return re.sub(r"\s+", " ", title).strip(" -"), re.sub(r"\s+", " ", artist).strip(" -")
+
+
+def get_now_playing():
+    """Lagu yang sedang diputar menurut Windows (Spotify, YouTube Music di browser, dll).
+    Return dict title/artist/album/app, atau None kalau tidak ada."""
+    r = subprocess.run(
+        ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+         "-EncodedCommand", base64.b64encode(_NP_PS.encode("utf-16-le")).decode()],
+        capture_output=True, timeout=30, **PROC_KW)
+    text = r.stdout.decode("utf-8", "replace").strip()
+    if r.returncode != 0 or not text:
+        err = r.stderr.decode("utf-8", "replace")
+        err = re.sub(r"(?s)#< CLIXML.*?</Objs>", "", err).strip()
+        raise RuntimeError(err.splitlines()[0] if err else f"exit {r.returncode}")
+    sessions = json.loads(text)
+    if isinstance(sessions, dict):
+        sessions = [sessions]
+    sessions = [x for x in sessions if (x.get("title") or "").strip()]
+    if not sessions:
+        return None
+    sessions.sort(key=lambda x: (x.get("status") != "Playing", not x.get("current")))
+    best = sessions[0]
+    app = _np_app_name(best.get("app"))
+    title, artist = _np_clean(best.get("title"), best.get("artist"), app)
+    if not title:
+        return None
+    album = (best.get("album") or "").strip() if app not in _BROWSERS else ""
+    return {"title": title, "artist": artist, "album": album, "app": app}
+
+
+def search_ytmusic(query, limit=3):
+    """Cari lagu di YouTube Music (bagian Songs). Return list (url, judul)."""
+    url = "https://music.youtube.com/search?q=" + urllib.parse.quote_plus(query) + "#songs"
+    r = subprocess.run(
+        [ytdlp_bin(), "--flat-playlist", "--dump-single-json", "--playlist-items", f"1:{limit}",
+         "--quiet", "--no-warnings", url],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, **PROC_KW)
+    if r.returncode != 0 or not r.stdout.strip():
+        return []
+    out = []
+    for e in json.loads(r.stdout).get("entries") or []:
+        vid = e.get("id")
+        if vid:
+            out.append((f"https://music.youtube.com/watch?v={vid}", e.get("title") or vid))
+    return out
+
+
+def _norm(s):
+    return re.sub(r"[^\w]+", "", (s or "").lower())
+
+
+def _np_full_tags(meta, yt_info):
+    """Tag lengkap untuk lagu dari Now Playing: judul/artis dari deteksi, sisanya dari iTunes."""
+    data = {k: "" for k, _ in TAG_FIELDS}
+    data.update(title=meta["title"], artist=meta["artist"] or "Unknown",
+                album=meta.get("album") or "", albumartist=meta["artist"] or "")
+    cover = None
+    try:
+        results = search_itunes(f'{meta["artist"]} {meta["title"]}', limit=8)
+    except Exception:
+        results = []
+    t, a = _norm(meta["title"]), _norm(meta["artist"])
+    match = next((x for x in results if _norm(x["title"]).startswith(t[:12])
+                  and (not a or a[:6] in _norm(x["artist"]) or _norm(x["artist"])[:6] in a)), None)
+    if match:
+        for key in ("album", "albumartist", "track", "year", "genre"):
+            if match.get(key) and (key != "album" or not data["album"]):
+                data[key] = match[key]
+        if match.get("cover_url"):
+            cover = _fetch_thumbnail(match["cover_url"])
+    if not data["album"]:
+        data["album"] = yt_info.get("album") or data["artist"]
+    if not data["year"]:
+        data["year"] = str(yt_info.get("release_year") or "")
+    if not cover and yt_info.get("thumbnail"):
+        cover = _fetch_thumbnail(yt_info["thumbnail"])
+        if cover and cover[:4] == b"RIFF":  # webp tidak didukung tag MP3
+            cover = None
+    return data, cover
+
+
 # ── Tab 2 : YouTube Downloader ───────────────────────────────────────────────
 
 def build_youtube_tab(nb):
@@ -938,7 +1090,69 @@ def build_youtube_tab(nb):
              anchor="w", bg=SM_BG, fg=SM_BLACK,
              font=(SM_FONT, 10, "bold")).pack(fill="x")
     url_var = tk.StringVar()
-    url_entry(frame, url_var, 62).pack(pady=(2, 12), ipady=5)
+    url_row = tk.Frame(frame, bg=SM_BG)
+    url_row.pack(fill="x", pady=(2, 4))
+    url_entry(url_row, url_var, 62).pack(side="left", fill="x", expand=True, ipady=5)
+    btn_np = sm_btn(url_row, T("np_btn"), accent=False, padx=10, pady=4)
+    btn_np.pack(side="left", padx=(6, 0))
+    np_var = tk.StringVar(value="")
+    np_lbl = tk.Label(frame, textvariable=np_var, wraplength=700, justify="left", anchor="w",
+                      bg=SM_BG, fg="#2563eb", font=(SM_FONT, 9))
+    np_lbl.pack(fill="x", pady=(0, 10))
+    np_meta = {}
+
+    def ui(fn):
+        try:
+            frame.after(0, fn)
+        except tk.TclError:
+            pass
+
+    def do_now_playing():
+        if not os.path.isfile(ytdlp_bin()):
+            messagebox.showerror(T("ytdlp_missing_t"), T("ytdlp_missing"))
+            return
+        btn_np.config(state="disabled")
+        np_lbl.config(fg="#555555")
+        np_var.set(T("np_detecting"))
+        np_meta.clear()
+
+        def run():
+            def finish(msg, color):
+                def f():
+                    btn_np.config(state="normal")
+                    np_lbl.config(fg=color)
+                    np_var.set(msg)
+                ui(f)
+            try:
+                meta = get_now_playing()
+            except Exception as e:
+                return finish(T("np_failed", err=e), SM_RED)
+            if not meta:
+                return finish(T("np_none"), SM_RED)
+            song = f'{meta["artist"]} – {meta["title"]}' if meta["artist"] else meta["title"]
+            ui(lambda: np_var.set(T("np_searching", song=song, app=meta["app"])))
+            try:
+                found = search_ytmusic(f'{meta["artist"]} {meta["title"]}'.strip())
+            except Exception:
+                found = []
+            if not found:
+                return finish(T("np_not_found", song=song, app=meta["app"]), SM_RED)
+            url, match = found[0]
+            np_meta.update(meta, url=url)
+            name = _safe_filename(f'{meta["artist"] or "Unknown"} - {meta["title"]}') + ".mp3"
+            if os.path.exists(os.path.join(folder_var.get(), name)):
+                msg = T("np_exists", song=song, app=meta["app"], match=match, name=name)
+            else:
+                msg = T("np_found", song=song, app=meta["app"], match=match)
+
+            def fill():
+                url_var.set(url)
+                fmt_var.set("mp3")
+            ui(fill)
+            finish(msg, SM_GREEN)
+        run_task(run)
+
+    btn_np.config(command=do_now_playing)
 
     fmt_frame = tk.Frame(frame, bg=SM_BG)
     fmt_frame.pack(fill="x", pady=(0, 10))
@@ -1018,11 +1232,16 @@ def build_youtube_tab(nb):
                 if is_mp3 and os.path.isfile(tmp_file):
                     status_var.set(T("fetching_meta"))
                     info    = _get_yt_info(url)
-                    artist  = _clean_artist(info.get("artist") or info.get("uploader") or "Unknown")
-                    title   = info.get("title") or "Unknown"
-                    album   = info.get("album") or info.get("uploader") or artist
-                    thumb   = info.get("thumbnail", "")
-                    _set_mp3_tags(tmp_file, title, artist, album, thumb_url=thumb)
+                    if np_meta.get("url") == url and HAS_MUTAGEN:
+                        data, cover = _np_full_tags(np_meta, info)
+                        artist, title = data["artist"], data["title"]
+                        write_mp3_tags(tmp_file, data, cover)
+                    else:
+                        artist  = _clean_artist(info.get("artist") or info.get("uploader") or "Unknown")
+                        title   = info.get("title") or "Unknown"
+                        album   = info.get("album") or info.get("uploader") or artist
+                        thumb   = info.get("thumbnail", "")
+                        _set_mp3_tags(tmp_file, title, artist, album, thumb_url=thumb)
                     final_path = os.path.join(folder, _safe_filename(f"{artist} - {title}") + ".mp3")
                     if os.path.exists(final_path):
                         os.remove(final_path)

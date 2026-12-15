@@ -7,6 +7,7 @@ Made by **Sandy Mind** · [sandymind.my.id](https://sandymind.my.id/) · Support
 ## Features
 - **MP4 → MP3**: pick a video file and get a 192 kbps MP3 next to it.
 - **YouTube**: download a single video as MP3, MP4 720p, or MP4 best quality.
+- **Now Playing**: click **🎵 Now Playing** on the YouTube tab to detect the song playing on your PC (Spotify, YouTube Music in a browser, and most music players), find it on YouTube Music, and download it as a fully tagged MP3 with one more click.
 - **Playlists**: paste a YouTube or Spotify playlist link and download every song as MP3.
   - Files are named `Artist - Title.mp3`.
   - Full tags: title, artist, album (the playlist name), track number, and cover art.

@@ -9,6 +9,7 @@ if not exist "%VENV%\Scripts\python.exe" (
 "%VENV%\Scripts\python" -m PyInstaller --noconfirm --clean --onefile --windowed ^
   --name MediaTools --collect-all mutagen ^
   --add-data "%~dp0sandymind-logo.png;." ^
+  --add-data "%~dp0sandymind-qris.png;." ^
   --workpath "%TEMP%\mtbuild" --specpath "%TEMP%\mtbuild" ^
   mediatools.py || goto :err
 echo.

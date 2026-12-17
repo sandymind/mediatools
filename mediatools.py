@@ -86,6 +86,9 @@ STRINGS = {
         "online": "✓ Tools available",
         "offline": "Offline / no connection",
         "support": "☕  Support via Saweria",
+        "support_qris": "▦  Support via QRIS",
+        "qris_title": "Support Sandy Mind via QRIS",
+        "qris_hint": "Scan with any bank or e-wallet app (GoPay, OVO, DANA, ShopeePay, m-banking).\nAny amount is appreciated — thank you! 🙏",
         "open_app": "Open App →",
         "close": "Close",
         "busy_t": "Task running",
@@ -232,6 +235,9 @@ STRINGS = {
         "online": "✓ Tools tersedia",
         "offline": "Offline / tidak ada koneksi",
         "support": "☕  Dukung via Saweria",
+        "support_qris": "▦  Dukung via QRIS",
+        "qris_title": "Dukung Sandy Mind via QRIS",
+        "qris_hint": "Scan pakai aplikasi bank atau e-wallet apa saja (GoPay, OVO, DANA, ShopeePay, m-banking).\nBerapa pun nominalnya sangat berarti — terima kasih! 🙏",
         "open_app": "Buka Aplikasi →",
         "close": "Tutup",
         "busy_t": "Proses berjalan",
@@ -640,7 +646,7 @@ def run_task(fn):
 def show_about(parent, is_splash=False, on_close=None):
     win = tk.Toplevel(parent)
     win.title("MediaTools — by Sandy Mind")
-    win.geometry("360x530")
+    win.geometry("360x580")
     win.resizable(False, False)
     win.configure(bg=SM_BLACK)
     win.grab_set()
@@ -648,8 +654,8 @@ def show_about(parent, is_splash=False, on_close=None):
     if is_splash:
         win.update_idletasks()
         x = (win.winfo_screenwidth() - 360) // 2
-        y = (win.winfo_screenheight() - 530) // 2
-        win.geometry(f"360x530+{x}+{y}")
+        y = (win.winfo_screenheight() - 580) // 2
+        win.geometry(f"360x580+{x}+{y}")
         win.attributes("-topmost", True)
         win.deiconify()
         win.lift()
@@ -719,7 +725,16 @@ def show_about(parent, is_splash=False, on_close=None):
               relief="flat", cursor="hand2",
               padx=16, pady=10, bd=0,
               activebackground="#FFD000", activeforeground=SM_BLACK
-              ).pack(fill="x", padx=24, pady=(4, 10))
+              ).pack(fill="x", padx=24, pady=(4, 6))
+
+    tk.Button(win, text=T("support_qris"),
+              command=lambda: show_qris(win),
+              bg="#FFFFFF", fg=SM_BLACK,
+              font=(SM_FONT, 11, "bold"),
+              relief="flat", cursor="hand2",
+              padx=16, pady=10, bd=0,
+              activebackground="#EEEEEE", activeforeground=SM_BLACK
+              ).pack(fill="x", padx=24, pady=(0, 10))
 
     tk.Label(win, text="© 2026 Sandy Mind · Made in Palu",
              bg=SM_BLACK, fg="#444444", font=(SM_FONT, 8)).pack(pady=(0, 4))
@@ -748,6 +763,44 @@ def show_about(parent, is_splash=False, on_close=None):
                   font=(SM_FONT, 10),
                   relief="flat", padx=20, pady=6, cursor="hand2",
                   activebackground="#333333", activeforeground="#FFFFFF").pack(pady=(0, 20))
+
+
+def show_qris(parent):
+    """Tampilkan QRIS Sandy Mind untuk donasi (di-scan dari HP)."""
+    win = tk.Toplevel(parent)
+    win.title(T("qris_title"))
+    win.configure(bg="#FFFFFF")
+    win.resizable(False, False)
+    win.transient(parent)
+    win.attributes("-topmost", True)
+    try:
+        img = tk.PhotoImage(file=resource_path("sandymind-qris.png"))
+        lbl = tk.Label(win, image=img, bg="#FFFFFF")
+        lbl.image = img
+        lbl.pack(padx=12, pady=(12, 6))
+    except Exception:
+        tk.Label(win, text="QRIS", font=(SM_FONT, 18, "bold"), bg="#FFFFFF",
+                 fg=SM_BLACK).pack(padx=40, pady=40)
+    tk.Label(win, text=T("qris_hint"), bg="#FFFFFF", fg="#333333", font=(SM_FONT, 9),
+             justify="center", wraplength=420).pack(padx=12)
+
+    def close():
+        win.grab_release()
+        win.destroy()
+        try:
+            parent.grab_set()
+            parent.focus_force()
+        except tk.TclError:
+            pass
+
+    sm_btn(win, T("close"), command=close, padx=20, pady=6).pack(pady=(8, 12))
+    win.protocol("WM_DELETE_WINDOW", close)
+    win.update_idletasks()
+    x = parent.winfo_rootx() + (parent.winfo_width() - win.winfo_width()) // 2
+    y = max(0, (win.winfo_screenheight() - win.winfo_height()) // 2 - 20)
+    win.geometry(f"+{max(0, x)}+{y}")
+    win.grab_set()
+    win.focus_force()
 
 
 # ── Setup Window ─────────────────────────────────────────────────────────────

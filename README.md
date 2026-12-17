@@ -2,7 +2,7 @@
 
 Convert MP4 to MP3 and download YouTube videos and YouTube/Spotify playlists as tagged MP3 files — a small Windows desktop app.
 
-Made by **Sandy Mind** · [sandymind.my.id](https://sandymind.my.id/) · Support development on [Saweria](https://saweria.co/sandymind) ☕
+Made by **Sandy Mind** · [sandymind.my.id](https://sandymind.my.id/) · Support development on [Saweria](https://saweria.co/sandymind) ☕ or via QRIS (in the app's About window)
 
 ## Features
 - **MP4 → MP3**: pick a video file and get a 192 kbps MP3 next to it.

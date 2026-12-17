@@ -43,7 +43,7 @@ os.makedirs(TOOLS_DIR, exist_ok=True)
 
 HEADERS = {"User-Agent": "MediaTools/1.0 (github.com/yt-dlp/yt-dlp)"}
 
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 SAWERIA_URL = "https://saweria.co/sandymind"
 WEBSITE_URL = "https://sandymind.my.id"
 

@@ -97,11 +97,12 @@ STRINGS = {
         "busy": "Wait for the current task to finish before changing the language.",
         # phone sync
         "tab_sync": "  Phone Sync  ",
-        "sync_heading": "Send music to SkinPlayer on your phone",
+        "sync_heading": "Sync music with SkinPlayer on your phone",
         "sync_sub": "Put MP3, FLAC, WAV, M4A, AAC, OGG or OPUS files in the folder below, then press Sync.\nPhone and PC must be on the same network.",
         "sync_folder": "Music folder:",
         "sync_none": "(not chosen yet)",
         "sync_on": "Allow my phone to sync",
+        "sync_receive": "Add new songs from the phone to this folder",
         "sync_pair": "In SkinPlayer: Settings → PC sync → Scan QR.\nOr type this code:",
         "sync_addr": "PC address: {ip}",
         "sync_newcode": "New code (unpairs all phones)",
@@ -113,11 +114,11 @@ STRINGS = {
         "sync_connected": "✓ Connected: {dev}",
         "sync_sent": "Sync requested. Check your phone.",
         "sync_sent_later": "Sync requested. It starts when SkinPlayer is opened on the phone.",
-        "sync_r_asking": "{dev}: waiting for approval on the phone ({n} songs)",
-        "sync_r_running": "{dev}: copying {n} songs…",
+        "sync_r_asking": "{dev}: waiting for approval on the phone ({n} to the phone, {up} to this PC)",
+        "sync_r_running": "{dev}: copying ({n} to the phone, {up} to this PC)…",
         "sync_r_uptodate": "✓ {dev}: already up to date",
-        "sync_r_done": "✓ {dev}: {ok} songs copied",
-        "sync_r_failed": "{dev}: {ok} songs copied, {fail} failed. Sync again to retry.",
+        "sync_r_done": "✓ {dev}: {ok} songs copied to the phone, {up} to this PC",
+        "sync_r_failed": "{dev}: {ok} songs copied to the phone, {up} to this PC, {fail} failed. Sync again to retry.",
         "sync_r_declined": "{dev}: not now",
         "sync_err": "Sync could not start: {err}\nIs MediaTools already open in another window?",
         "sync_no_qr": "QR not available; type the code instead.",
@@ -258,11 +259,12 @@ STRINGS = {
     "id": {
         # phone sync
         "tab_sync": "  Sync HP  ",
-        "sync_heading": "Kirim musik ke SkinPlayer di HP",
+        "sync_heading": "Sync musik dengan SkinPlayer di HP",
         "sync_sub": "Taruh file MP3, FLAC, WAV, M4A, AAC, OGG atau OPUS di folder ini, lalu tekan Sync.\nHP dan PC harus di jaringan yang sama.",
         "sync_folder": "Folder musik:",
         "sync_none": "(belum dipilih)",
         "sync_on": "Izinkan HP saya sync",
+        "sync_receive": "Tambahkan lagu baru dari HP ke folder ini",
         "sync_pair": "Di SkinPlayer: Setelan → Sync PC → Pindai QR.\nAtau ketik kode ini:",
         "sync_addr": "Alamat PC: {ip}",
         "sync_newcode": "Kode baru (putuskan semua HP)",
@@ -274,11 +276,11 @@ STRINGS = {
         "sync_connected": "✓ Terhubung: {dev}",
         "sync_sent": "Permintaan sync terkirim. Cek HP Anda.",
         "sync_sent_later": "Permintaan sync disimpan. Mulai saat SkinPlayer dibuka di HP.",
-        "sync_r_asking": "{dev}: menunggu persetujuan di HP ({n} lagu)",
-        "sync_r_running": "{dev}: menyalin {n} lagu…",
+        "sync_r_asking": "{dev}: menunggu persetujuan di HP ({n} lagu ke HP, {up} ke PC ini)",
+        "sync_r_running": "{dev}: menyalin ({n} lagu ke HP, {up} ke PC ini)…",
         "sync_r_uptodate": "✓ {dev}: sudah sama, tidak ada yang baru",
-        "sync_r_done": "✓ {dev}: {ok} lagu disalin",
-        "sync_r_failed": "{dev}: {ok} lagu disalin, {fail} gagal. Sync lagi untuk mengulang.",
+        "sync_r_done": "✓ {dev}: {ok} lagu disalin ke HP, {up} ke PC ini",
+        "sync_r_failed": "{dev}: {ok} lagu disalin ke HP, {up} ke PC ini, {fail} gagal. Sync lagi untuk mengulang.",
         "sync_r_declined": "{dev}: nanti saja",
         "sync_err": "Sync tidak bisa dimulai: {err}\nApakah MediaTools sudah terbuka di jendela lain?",
         "sync_no_qr": "QR tidak tersedia; ketik kodenya saja.",
@@ -2263,7 +2265,7 @@ def sync_apply():
     if not CONFIG.get("sync_code"):
         CONFIG["sync_code"] = phonesync.new_code()
         save_config(CONFIG)
-    server = phonesync.SyncServer(folder, CONFIG["sync_code"])
+    server = phonesync.SyncServer(folder, CONFIG["sync_code"], receive=CONFIG.get("sync_receive", True))
     try:
         server.start()
         SYNC[0] = server
@@ -2284,6 +2286,7 @@ def build_sync_tab(nb):
     count_lbl = tk.Label(frame, bg=SM_BG, fg="#555555", font=(SM_FONT, 9))
 
     on_var = tk.BooleanVar(value=CONFIG.get("sync_on", True))
+    receive_var = tk.BooleanVar(value=CONFIG.get("sync_receive", True))
 
     pair = tk.Frame(frame, bg=SM_BG)
     qr_lbl = tk.Label(pair, bg=SM_BG)
@@ -2299,6 +2302,7 @@ def build_sync_tab(nb):
     status = tk.Label(frame, bg=SM_BG, fg="#555555", font=(SM_FONT, 10), justify="left", wraplength=700, anchor="w")
     shown = {"qr": None}
     pressed_note = [""]
+    counted = [None]
 
     def count_songs():
         folder = CONFIG.get("sync_folder")
@@ -2347,10 +2351,13 @@ def build_sync_tab(nb):
         r, dev = s.report, s.device
         state = r.get("state")
         if state in ("asking", "running"):
-            return T("sync_r_" + state, dev=dev, n=r.get("n", "?")), "#2563eb"
+            return T("sync_r_" + state, dev=dev, n=r.get("n", "?"), up=r.get("up", "0")), "#2563eb"
         if state == "done":
+            if counted[0] is not r:     # lagu dari HP baru saja masuk
+                counted[0] = r
+                count_songs()
             key = "sync_r_failed" if r.get("fail", "0") != "0" else "sync_r_done"
-            return T(key, dev=dev, ok=r.get("ok", "0"), fail=r.get("fail", "0")), SM_RED if key.endswith("failed") else SM_GREEN
+            return T(key, dev=dev, ok=r.get("ok", "0"), up=r.get("up", "0"), fail=r.get("fail", "0")), SM_RED if key.endswith("failed") else SM_GREEN
         if state in ("uptodate", "declined"):
             return T("sync_r_" + state, dev=dev), SM_GREEN if state == "uptodate" else "#555555"
         if pressed_note[0]:
@@ -2383,6 +2390,12 @@ def build_sync_tab(nb):
         sync_apply()
         refresh()
 
+    def toggle_receive():
+        CONFIG["sync_receive"] = receive_var.get()
+        save_config(CONFIG)
+        if SYNC[0]:
+            SYNC[0].receive = receive_var.get()
+
     def renew():
         if messagebox.askyesno("MediaTools", T("sync_newcode_q")):
             CONFIG["sync_code"] = phonesync.new_code()
@@ -2399,8 +2412,11 @@ def build_sync_tab(nb):
 
     sm_btn(row, T("change"), command=pick, accent=False, padx=10, pady=4).pack(side="left")
     count_lbl.pack(anchor="w", pady=(4, 0))
-    tk.Checkbutton(frame, text=T("sync_on"), variable=on_var, command=toggle, bg=SM_BG, activebackground=SM_BG,
-                   font=(SM_FONT, 10)).pack(anchor="w", pady=(4, 0))
+    checks = tk.Frame(frame, bg=SM_BG)
+    checks.pack(anchor="w", pady=(4, 0))
+    for key, var, cmd in (("sync_on", on_var, toggle), ("sync_receive", receive_var, toggle_receive)):
+        tk.Checkbutton(checks, text=T(key), variable=var, command=cmd, bg=SM_BG, activebackground=SM_BG,
+                       font=(SM_FONT, 10)).pack(side="left", padx=(0, 16))
     tk.Button(side, text=T("sync_newcode"), command=renew, bg=SM_BG, fg="#2563eb", relief="flat", bd=0,
               cursor="hand2", font=(SM_FONT, 9), activebackground=SM_BG).pack(anchor="w")
     status.pack(fill="x", pady=(10, 8))

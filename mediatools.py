@@ -21,6 +21,8 @@ import shutil
 import re
 import webbrowser
 
+import phonesync
+
 try:
     from mutagen.id3 import (ID3, TIT2, TPE1, TPE2, TALB, TRCK, TDRC, TCON, APIC,
                              ID3NoHeaderError)
@@ -93,6 +95,32 @@ STRINGS = {
         "close": "Close",
         "busy_t": "Task running",
         "busy": "Wait for the current task to finish before changing the language.",
+        # phone sync
+        "tab_sync": "  Phone Sync  ",
+        "sync_heading": "Send music to SkinPlayer on your phone",
+        "sync_sub": "Put MP3, FLAC, WAV, M4A, AAC, OGG or OPUS files in the folder below, then press Sync.\nPhone and PC must be on the same network.",
+        "sync_folder": "Music folder:",
+        "sync_none": "(not chosen yet)",
+        "sync_on": "Allow my phone to sync",
+        "sync_pair": "In SkinPlayer: Settings → PC sync → Scan QR.\nOr type this code:",
+        "sync_addr": "PC address: {ip}",
+        "sync_newcode": "New code (unpairs all phones)",
+        "sync_newcode_q": "Phones already paired will have to scan the new code. Continue?",
+        "sync_btn": "⟳  Sync now",
+        "sync_off": "Off. Choose a music folder to start.",
+        "sync_count": "{n} songs in the folder",
+        "sync_wait_phone": "Waiting for a phone. Open SkinPlayer on the phone.",
+        "sync_connected": "✓ Connected: {dev}",
+        "sync_sent": "Sync requested. Check your phone.",
+        "sync_sent_later": "Sync requested. It starts when SkinPlayer is opened on the phone.",
+        "sync_r_asking": "{dev}: waiting for approval on the phone ({n} songs)",
+        "sync_r_running": "{dev}: copying {n} songs…",
+        "sync_r_uptodate": "✓ {dev}: already up to date",
+        "sync_r_done": "✓ {dev}: {ok} songs copied",
+        "sync_r_failed": "{dev}: {ok} songs copied, {fail} failed. Sync again to retry.",
+        "sync_r_declined": "{dev}: not now",
+        "sync_err": "Sync could not start: {err}\nIs MediaTools already open in another window?",
+        "sync_no_qr": "QR not available; type the code instead.",
         # setup
         "setup_heading": "First-time Setup",
         "setup_desc": "The app will download these tools to:\n{dir}",
@@ -228,6 +256,32 @@ STRINGS = {
         "tag_pick_mp3": "Choose MP3 files",
     },
     "id": {
+        # phone sync
+        "tab_sync": "  Sync HP  ",
+        "sync_heading": "Kirim musik ke SkinPlayer di HP",
+        "sync_sub": "Taruh file MP3, FLAC, WAV, M4A, AAC, OGG atau OPUS di folder ini, lalu tekan Sync.\nHP dan PC harus di jaringan yang sama.",
+        "sync_folder": "Folder musik:",
+        "sync_none": "(belum dipilih)",
+        "sync_on": "Izinkan HP saya sync",
+        "sync_pair": "Di SkinPlayer: Setelan → Sync PC → Pindai QR.\nAtau ketik kode ini:",
+        "sync_addr": "Alamat PC: {ip}",
+        "sync_newcode": "Kode baru (putuskan semua HP)",
+        "sync_newcode_q": "HP yang sudah terhubung harus memindai kode baru. Lanjutkan?",
+        "sync_btn": "⟳  Sync sekarang",
+        "sync_off": "Mati. Pilih folder musik untuk mulai.",
+        "sync_count": "{n} lagu di folder",
+        "sync_wait_phone": "Menunggu HP. Buka SkinPlayer di HP.",
+        "sync_connected": "✓ Terhubung: {dev}",
+        "sync_sent": "Permintaan sync terkirim. Cek HP Anda.",
+        "sync_sent_later": "Permintaan sync disimpan. Mulai saat SkinPlayer dibuka di HP.",
+        "sync_r_asking": "{dev}: menunggu persetujuan di HP ({n} lagu)",
+        "sync_r_running": "{dev}: menyalin {n} lagu…",
+        "sync_r_uptodate": "✓ {dev}: sudah sama, tidak ada yang baru",
+        "sync_r_done": "✓ {dev}: {ok} lagu disalin",
+        "sync_r_failed": "{dev}: {ok} lagu disalin, {fail} gagal. Sync lagi untuk mengulang.",
+        "sync_r_declined": "{dev}: nanti saja",
+        "sync_err": "Sync tidak bisa dimulai: {err}\nApakah MediaTools sudah terbuka di jendela lain?",
+        "sync_no_qr": "QR tidak tersedia; ketik kodenya saja.",
         "by": "by Sandy Mind",
         "about": "Tentang",
         "app_desc": "Konversi MP4 ke MP3, download video & playlist\ndari YouTube dan Spotify — langsung dari desktop.",
@@ -2191,6 +2245,174 @@ def build_setup_tab(nb):
     nb.add(frame, text=T("tab_setup"))
 
 
+# ── Tab : Sync HP (SkinPlayer) ──────────────────────────────────────────────
+
+SYNC = [None]       # server yang sedang jalan; tetap hidup saat bahasa diganti
+SYNC_ERR = [""]
+
+
+def sync_apply():
+    """Hidupkan / matikan server sesuai pengaturan yang tersimpan."""
+    if SYNC[0]:
+        SYNC[0].stop()
+        SYNC[0] = None
+    SYNC_ERR[0] = ""
+    folder = CONFIG.get("sync_folder")
+    if not folder or not CONFIG.get("sync_on", True):
+        return
+    if not CONFIG.get("sync_code"):
+        CONFIG["sync_code"] = phonesync.new_code()
+        save_config(CONFIG)
+    server = phonesync.SyncServer(folder, CONFIG["sync_code"])
+    try:
+        server.start()
+        SYNC[0] = server
+    except OSError as e:
+        SYNC_ERR[0] = str(e)
+
+
+def build_sync_tab(nb):
+    frame = ttk.Frame(nb, padding=20)
+    tk.Label(frame, text=T("sync_heading"), font=(SM_FONT, 12, "bold"), bg=SM_BG, fg=SM_BLACK).pack(anchor="w")
+    tk.Label(frame, text=T("sync_sub"), font=(SM_FONT, 10), bg=SM_BG, fg="#555555", justify="left").pack(anchor="w", pady=(2, 12))
+
+    row = tk.Frame(frame, bg=SM_BG)
+    row.pack(fill="x")
+    tk.Label(row, text=T("sync_folder"), bg=SM_BG, fg=SM_BLACK, font=(SM_FONT, 10)).pack(side="left")
+    folder_lbl = tk.Label(row, fg="#2563eb", bg=SM_BG, wraplength=460, justify="left", font=(SM_FONT, 10))
+    folder_lbl.pack(side="left", padx=8)
+    count_lbl = tk.Label(frame, bg=SM_BG, fg="#555555", font=(SM_FONT, 9))
+
+    on_var = tk.BooleanVar(value=CONFIG.get("sync_on", True))
+
+    pair = tk.Frame(frame, bg=SM_BG)
+    qr_lbl = tk.Label(pair, bg=SM_BG)
+    qr_lbl.pack(side="left")
+    side = tk.Frame(pair, bg=SM_BG)
+    side.pack(side="left", padx=18, anchor="n", pady=8)
+    tk.Label(side, text=T("sync_pair"), bg=SM_BG, fg=SM_BLACK, justify="left", font=(SM_FONT, 10)).pack(anchor="w")
+    code_lbl = tk.Label(side, bg=SM_GREY, fg=SM_BLACK, font=("Consolas", 14, "bold"), padx=10, pady=6)
+    code_lbl.pack(anchor="w", pady=6)
+    addr_lbl = tk.Label(side, bg=SM_BG, fg="#555555", font=(SM_FONT, 9), justify="left", wraplength=360)
+    addr_lbl.pack(anchor="w", pady=(0, 8))
+
+    status = tk.Label(frame, bg=SM_BG, fg="#555555", font=(SM_FONT, 10), justify="left", wraplength=700, anchor="w")
+    shown = {"qr": None}
+    pressed_note = [""]
+
+    def count_songs():
+        folder = CONFIG.get("sync_folder")
+
+        def run():
+            n = len(phonesync.list_audio(folder)) if folder and os.path.isdir(folder) else 0
+            try:
+                frame.after(0, lambda: count_lbl.config(text=T("sync_count", n=n) if folder else ""))
+            except (tk.TclError, RuntimeError):
+                pass        # tab sudah dibangun ulang
+        threading.Thread(target=run, daemon=True).start()
+
+    def draw_qr():
+        s = SYNC[0]
+        text = s.qr_text() if s else None
+        if text == shown["qr"]:
+            return
+        shown["qr"] = text
+        if not s:
+            pair.pack_forget()
+            return
+        code_lbl.config(text=phonesync.show_code(s.code))
+        addr_lbl.config(text=T("sync_addr", ip=", ".join(phonesync.local_ips()) or "?"))
+        try:
+            import segno
+            buf = io.BytesIO()
+            segno.make(text, error="m", micro=False).save(buf, kind="png", scale=5, border=2)
+            img = tk.PhotoImage(data=base64.b64encode(buf.getvalue()))
+            qr_lbl.config(image=img, text="")
+            qr_lbl.image = img
+        except ImportError:
+            qr_lbl.config(text=T("sync_no_qr"), image="", font=(SM_FONT, 9), fg="#555555")
+        pair.pack(fill="x", pady=10, before=status)
+
+    def refresh():
+        folder_lbl.config(text=CONFIG.get("sync_folder") or T("sync_none"))
+        btn.config(state="normal" if SYNC[0] else "disabled")
+        draw_qr()
+
+    def status_text():
+        s = SYNC[0]
+        if SYNC_ERR[0]:
+            return T("sync_err", err=SYNC_ERR[0]), SM_RED
+        if not s:
+            return T("sync_off"), "#555555"
+        r, dev = s.report, s.device
+        state = r.get("state")
+        if state in ("asking", "running"):
+            return T("sync_r_" + state, dev=dev, n=r.get("n", "?")), "#2563eb"
+        if state == "done":
+            key = "sync_r_failed" if r.get("fail", "0") != "0" else "sync_r_done"
+            return T(key, dev=dev, ok=r.get("ok", "0"), fail=r.get("fail", "0")), SM_RED if key.endswith("failed") else SM_GREEN
+        if state in ("uptodate", "declined"):
+            return T("sync_r_" + state, dev=dev), SM_GREEN if state == "uptodate" else "#555555"
+        if pressed_note[0]:
+            return pressed_note[0], "#2563eb"
+        if s.connected:
+            return T("sync_connected", dev=dev), SM_GREEN
+        return T("sync_wait_phone"), "#555555"
+
+    def tick():
+        if not frame.winfo_exists():
+            return
+        text, color = status_text()
+        status.config(text=text, fg=color)
+        frame.after(700, tick)
+
+    def pick():
+        d = filedialog.askdirectory(initialdir=CONFIG.get("sync_folder") or os.path.expanduser("~/Music"))
+        if d:
+            CONFIG["sync_folder"] = d
+            CONFIG["sync_on"] = True
+            on_var.set(True)
+            save_config(CONFIG)
+            sync_apply()
+            refresh()
+            count_songs()
+
+    def toggle():
+        CONFIG["sync_on"] = on_var.get()
+        save_config(CONFIG)
+        sync_apply()
+        refresh()
+
+    def renew():
+        if messagebox.askyesno("MediaTools", T("sync_newcode_q")):
+            CONFIG["sync_code"] = phonesync.new_code()
+            save_config(CONFIG)
+            sync_apply()
+            refresh()
+
+    def do_sync():
+        s = SYNC[0]
+        if s:
+            pressed_note[0] = T("sync_sent") if s.connected else T("sync_sent_later")
+            s.press()
+            count_songs()
+
+    sm_btn(row, T("change"), command=pick, accent=False, padx=10, pady=4).pack(side="left")
+    count_lbl.pack(anchor="w", pady=(4, 0))
+    tk.Checkbutton(frame, text=T("sync_on"), variable=on_var, command=toggle, bg=SM_BG, activebackground=SM_BG,
+                   font=(SM_FONT, 10)).pack(anchor="w", pady=(4, 0))
+    tk.Button(side, text=T("sync_newcode"), command=renew, bg=SM_BG, fg="#2563eb", relief="flat", bd=0,
+              cursor="hand2", font=(SM_FONT, 9), activebackground=SM_BG).pack(anchor="w")
+    status.pack(fill="x", pady=(10, 8))
+    btn = sm_btn(frame, T("sync_btn"), command=do_sync)
+    btn.pack(anchor="w")
+
+    refresh()
+    count_songs()
+    tick()
+    nb.add(frame, text=T("tab_sync"))
+
+
 # ── Main ─────────────────────────────────────────────────────────────────────
 
 def build_ui(root, tab_index=0):
@@ -2240,6 +2462,7 @@ def build_ui(root, tab_index=0):
     build_youtube_tab(nb)
     build_playlist_tab(nb)
     build_tag_tab(nb)
+    build_sync_tab(nb)
     build_setup_tab(nb)
     nb.select(tab_index)
 
@@ -2253,6 +2476,7 @@ def main():
     root.configure(bg=SM_BG)
 
     apply_sm_theme(root)
+    sync_apply()
     build_ui(root)
 
     root.withdraw()

@@ -17,6 +17,7 @@ Made by **Sandy Mind** · [sandymind.my.id](https://sandymind.my.id/) · Support
   - Files with incomplete tags are marked ●. Opening one looks the song up online (iTunes) and fills in **only the empty fields** — nothing is saved until you click **Save**.
   - Search manually and click a result to fill in every field and the cover.
   - Optionally rename the file to `Artist - Title.mp3` when saving.
+- **Phone Sync**: choose a music folder, pair your phone by QR code, and press **Sync** to copy new songs to the SkinPlayer app on Android over your local network. MediaTools only reads the folder and must be open while syncing. If Windows Firewall asks, allow MediaTools on private networks.
 - **English or Bahasa Indonesia**: switch with the **EN | ID** button; the choice is remembered.
 - Downloads run in the background — no command windows pop up.
 

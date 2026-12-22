@@ -5,7 +5,7 @@ set VENV=%TEMP%\mtvenv
 if not exist "%VENV%\Scripts\python.exe" (
   python -m venv "%VENV%" || goto :err
 )
-"%VENV%\Scripts\python" -m pip install -q pyinstaller mutagen pillow || goto :err
+"%VENV%\Scripts\python" -m pip install -q pyinstaller mutagen pillow segno || goto :err
 "%VENV%\Scripts\python" -m PyInstaller --noconfirm --clean --onefile --windowed ^
   --name MediaTools --collect-all mutagen ^
   --add-data "%~dp0sandymind-logo.png;." ^

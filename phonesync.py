@@ -5,12 +5,14 @@ HP yang memulai: ia meminta daftar file, membandingkan, mengunduh yang baru, lal
 lagu yang belum ada di PC.
 Kode pairing (80 bit) hanya berpindah lewat QR / diketik, tidak pernah dikirim di jaringan:
 setiap permintaan ditandatangani HMAC-SHA256, dan daftar file dari PC juga ditandatangani.
+PC lain bisa memakai server yang sama lewat PeerClient (lihat bawah): ia berperan seperti HP.
 Server ini hanya bekerja di dalam folder musik yang dipilih. Lagu dari HP hanya ditambahkan:
 file yang sudah ada tidak pernah ditimpa atau dihapus.
 """
 import base64
 import hashlib
 import hmac
+import http.client
 import http.server
 import os
 import re
@@ -361,3 +363,226 @@ class _Handler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(chunk)
                 left -= len(chunk)
                 self.sync.seen = time.time()
+
+
+# ── PC <-> PC: PC ini berperan sebagai "HP" terhadap MediaTools di PC lain ──
+
+class PeerError(Exception):
+    """Alasan singkat: offline, pairing, folder, self, reply."""
+
+
+def clean_code(text):
+    """Kode yang diketik (boleh dengan tanda '-' / spasi / huruf kecil) -> bentuk asli, atau None."""
+    code = re.sub(r"[\s-]", "", text or "").upper()
+    return code if re.fullmatch(r"[A-Z2-7]{16}", code) else None
+
+
+def discover(code, timeout=2.5, port=PORT):
+    """Cari MediaTools dengan kode ini di jaringan lokal. Return [(ip, port)]."""
+    nonce = secrets.token_hex(8)
+    msg = f"SKINSYNC1 {nonce} {sign(code, 'Q', nonce)}".encode()
+    targets = ["255.255.255.255"] + [ip.rsplit(".", 1)[0] + ".255" for ip in local_ips()]
+    found = []
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for t in dict.fromkeys(targets):
+            try:
+                s.sendto(msg, (t, port))
+            except OSError:
+                pass
+        end = time.time() + timeout
+        while (left := end - time.time()) > 0:
+            s.settimeout(left)
+            try:
+                data, addr = s.recvfrom(512)
+            except socket.timeout:
+                break
+            except OSError:
+                continue
+            parts = data.decode("ascii", "replace").split(" ")
+            if len(parts) != 3 or parts[0] != "SKINSYNC1" or not parts[1].isdigit():
+                continue
+            if hmac.compare_digest(parts[2].encode(), sign(code, "D", nonce, parts[1]).encode()):
+                found.append((addr[0], int(parts[1])))
+    return list(dict.fromkeys(found))
+
+
+class PeerClient:
+    def __init__(self, ip, port, code):
+        self.ip, self.port, self.code = ip, int(port), code
+        self.device = socket.gethostname()
+
+    def _open(self, method, path, body=None, headers=None, timeout=30):
+        nonce = secrets.token_hex(16)
+        if callable(body):
+            body = body(nonce)
+        head = {"X-Sync-Nonce": nonce, "X-Sync-Auth": sign(self.code, method, path, nonce),
+                "X-Sync-Device": urllib.parse.quote_plus(self.device)}
+        head.update(headers or {})
+        conn = http.client.HTTPConnection(self.ip, self.port, timeout=timeout)
+        try:
+            conn.request(method, path, body=body, headers=head)
+            return conn, conn.getresponse(), nonce
+        except (OSError, http.client.HTTPException):
+            conn.close()
+            raise PeerError("offline")
+
+    def _answer(self, conn, resp, nonce):
+        try:
+            data = resp.read()
+        except (OSError, http.client.HTTPException):
+            raise PeerError("offline")
+        finally:
+            conn.close()
+        if resp.status == 403:
+            raise PeerError("pairing")
+        good = sign(self.code, "R", nonce, data)
+        if not hmac.compare_digest(resp.headers.get("X-Sync-Sig", "").encode(), good.encode()):
+            raise PeerError("reply")
+        return resp.status, data.decode("utf-8", "surrogatepass")
+
+    def text(self, path, timeout=30):
+        return self._answer(*self._open("GET", path, timeout=timeout))
+
+    def hello(self):
+        return self.text("/hello", timeout=6)[1]
+
+    def manifest(self):
+        """(id folder, boleh kirim?, [(path, ukuran, mtime)])"""
+        status, body = self.text("/manifest", timeout=120)
+        lines = body.split("\n")
+        if status == 409:
+            raise PeerError("folder")
+        if status != 200 or lines[-1] != "END":
+            raise PeerError("reply")
+        fid, upload, files = "", False, []
+        for line in lines[:-1]:
+            a, b, path = line.split("\t", 2)
+            if a == "ID":
+                fid = path
+            elif a == "UPLOAD":
+                upload = path == "1"
+            elif a.isdigit():
+                files.append((path, int(a), int(b)))
+        return fid, upload, files
+
+    def report(self, **q):
+        try:
+            self.text("/report?" + urllib.parse.urlencode(q), timeout=6)
+        except PeerError:
+            pass            # hanya untuk tampilan di PC lain
+
+    def download(self, rel, size, mtime, root):
+        """Ambil satu lagu ke folder ini. Tidak pernah menimpa; True bila tersimpan."""
+        safe = safe_path(rel)
+        if safe is None:
+            return False
+        root = os.path.realpath(root)
+        target = os.path.join(root, *safe.split("/"))
+        parent = os.path.dirname(target)
+        real = os.path.realpath(parent)
+        if real != root and not real.startswith(root.rstrip(os.sep) + os.sep):
+            return False
+        if os.path.lexists(target) or shutil.disk_usage(root).free < size + SPARE_BYTES:
+            return False
+        conn, resp, _ = self._open("GET", "/file?p=" + urllib.parse.quote(rel, safe=""), timeout=60)
+        part = os.path.join(root, f".skinsync-{secrets.token_hex(8)}.part")
+        try:
+            if resp.status == 403:
+                raise PeerError("pairing")
+            if resp.status != 200:
+                return False
+            got = 0
+            with open(part, "xb") as f:
+                while chunk := resp.read(256 * 1024):
+                    f.write(chunk)
+                    got += len(chunk)
+            if got != size:
+                return False
+            os.utime(part, (mtime, mtime))
+            os.makedirs(parent, exist_ok=True)
+            os.rename(part, target)     # di Windows gagal bila nama itu sudah ada
+            return True
+        except (OSError, http.client.HTTPException) as e:
+            if isinstance(e, (ConnectionError, socket.timeout, http.client.HTTPException)):
+                raise PeerError("offline")
+            return False
+        finally:
+            conn.close()
+            if os.path.exists(part):
+                os.remove(part)
+
+    def upload(self, rel, full):
+        """Kirim satu lagu. Return status HTTP dari PC lain."""
+        path = "/upload?p=" + urllib.parse.quote(rel, safe="")
+        with open(full, "rb") as f:     # file terkunci -> OSError di sini, bukan dikira PC lain mati
+            size = os.fstat(f.fileno()).st_size
+
+            def body(nonce):
+                digest = hashlib.sha256()
+                left = size
+                while left > 0:
+                    chunk = f.read(min(256 * 1024, left))
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+                    left -= len(chunk)
+                    yield chunk
+                yield sign(self.code, "B", nonce, digest.hexdigest()).encode()
+            conn, resp, nonce = self._open("PUT", path, body, {"Content-Length": str(size + 64)}, timeout=120)
+            return self._answer(conn, resp, nonce)[0]
+
+
+def sync_with(peer, folder, own_id, progress=None, stop=None):
+    """Sinkron dua arah: ambil lagu yang belum ada di sini, kirim yang belum ada di sana.
+    Hanya menambah, dibandingkan lewat nama file. Return dict hasil."""
+    progress = progress or (lambda i, n, name: None)
+    stop = stop or threading.Event()
+    fid, can_upload, theirs = peer.manifest()
+    if fid and fid == own_id:
+        raise PeerError("self")
+    if not os.path.isdir(folder):
+        raise PeerError("nofolder")
+    mine = list_audio(folder)
+    here = {f[0].lower() for f in mine}
+    there = {f[0].lower() for f in theirs}
+    get = [f for f in theirs if (safe_path(f[0]) or f[0]).lower() not in here]
+    put = [f for f in mine if f[0].lower() not in there] if can_upload else []
+    total = len(get) + len(put)
+    res = {"got": 0, "sent": 0, "fail": 0, "total": total, "stopped": False,
+           "blocked": not can_upload and any(f[0].lower() not in there for f in mine)}
+    if not total:
+        peer.report(state="uptodate")
+        return res
+    peer.report(state="running", n=len(get), up=len(put))
+    i = 0
+    try:
+        for rel, size, mtime in get:
+            if stop.is_set():
+                break
+            i += 1
+            progress(i, total, rel.rsplit("/", 1)[-1])
+            if peer.download(rel, size, mtime, folder):
+                res["got"] += 1
+            else:
+                res["fail"] += 1
+        for rel, _size, _mtime in put:
+            if stop.is_set():
+                break
+            i += 1
+            progress(i, total, rel.rsplit("/", 1)[-1])
+            try:
+                status = peer.upload(rel, os.path.join(folder, *rel.split("/")))
+            except OSError:
+                status = 0
+            if status == 423:           # dimatikan di PC lain di tengah jalan
+                res["blocked"] = True
+                break
+            if status == 200:
+                res["sent"] += 1
+            else:
+                res["fail"] += 1
+    finally:
+        res["stopped"] = stop.is_set()
+        peer.report(state="done", ok=res["got"], up=res["sent"], fail=res["fail"])
+    return res

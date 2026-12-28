@@ -5,7 +5,7 @@ didownload otomatis ke AppData/MediaTools/tools saat pertama buka.
 """
 
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk, scrolledtext
+from tkinter import filedialog, messagebox, simpledialog, ttk, scrolledtext
 import threading
 import os
 import sys
@@ -22,6 +22,7 @@ import re
 import webbrowser
 
 import phonesync
+import updater
 
 try:
     from mutagen.id3 import (ID3, TIT2, TPE1, TPE2, TALB, TRCK, TDRC, TCON, APIC,
@@ -45,7 +46,7 @@ os.makedirs(TOOLS_DIR, exist_ok=True)
 
 HEADERS = {"User-Agent": "MediaTools/1.0 (github.com/yt-dlp/yt-dlp)"}
 
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 SAWERIA_URL = "https://saweria.co/sandymind"
 WEBSITE_URL = "https://sandymind.my.id"
 
@@ -85,7 +86,6 @@ STRINGS = {
         "about": "About",
         "app_desc": "Convert MP4 to MP3, download videos & playlists\nfrom YouTube and Spotify — right from your desktop.",
         "checking": "Checking connection…",
-        "online": "✓ Tools available",
         "offline": "Offline / no connection",
         "support": "☕  Support via Saweria",
         "support_qris": "▦  Support via QRIS",
@@ -96,18 +96,18 @@ STRINGS = {
         "busy_t": "Task running",
         "busy": "Wait for the current task to finish before changing the language.",
         # phone sync
-        "tab_sync": "  Phone Sync  ",
-        "sync_heading": "Sync music with SkinPlayer on your phone",
-        "sync_sub": "Put MP3, FLAC, WAV, M4A, AAC, OGG or OPUS files in the folder below, then press Sync.\nPhone and PC must be on the same network.",
+        "tab_sync": "  Sync  ",
+        "sync_heading": "Sync music with your phone and other PCs",
+        "sync_sub": "Put MP3, FLAC, WAV, M4A, AAC, OGG or OPUS files in the folder below, then press Sync.\nAll devices must be on the same network.",
         "sync_folder": "Music folder:",
         "sync_none": "(not chosen yet)",
-        "sync_on": "Allow my phone to sync",
-        "sync_receive": "Add new songs from the phone to this folder",
-        "sync_pair": "In SkinPlayer: Settings → PC sync → Scan QR.\nOr type this code:",
+        "sync_on": "Allow my devices to sync",
+        "sync_receive": "Accept new songs from them into this folder",
+        "sync_pair": "In SkinPlayer: Settings → PC sync → Scan QR.\nOn another PC: MediaTools → Sync → Add PC.\nCode of this PC:",
         "sync_addr": "PC address: {ip}",
-        "sync_newcode": "New code (unpairs all phones)",
-        "sync_newcode_q": "Phones already paired will have to scan the new code. Continue?",
-        "sync_btn": "⟳  Sync now",
+        "sync_newcode": "New code (unpairs all devices)",
+        "sync_newcode_q": "Phones and PCs already paired will need the new code. Continue?",
+        "sync_btn": "⟳  Sync phone",
         "sync_off": "Off. Choose a music folder to start.",
         "sync_count": "{n} songs in the folder",
         "sync_wait_phone": "Waiting for a phone. Open SkinPlayer on the phone.",
@@ -115,13 +115,52 @@ STRINGS = {
         "sync_sent": "Sync requested. Check your phone.",
         "sync_sent_later": "Sync requested. It starts when SkinPlayer is opened on the phone.",
         "sync_r_asking": "{dev}: waiting for approval on the phone ({n} to the phone, {up} to this PC)",
-        "sync_r_running": "{dev}: copying ({n} to the phone, {up} to this PC)…",
+        "sync_r_running": "{dev}: copying ({n} from this PC, {up} to this PC)…",
         "sync_r_uptodate": "✓ {dev}: already up to date",
-        "sync_r_done": "✓ {dev}: {ok} songs copied to the phone, {up} to this PC",
-        "sync_r_failed": "{dev}: {ok} songs copied to the phone, {up} to this PC, {fail} failed. Sync again to retry.",
+        "sync_r_done": "✓ {dev}: {ok} songs copied from this PC, {up} to this PC",
+        "sync_r_failed": "{dev}: {ok} songs copied from this PC, {up} to this PC, {fail} failed. Sync again to retry.",
         "sync_r_declined": "{dev}: not now",
         "sync_err": "Sync could not start: {err}\nIs MediaTools already open in another window?",
+        "upd_btn": "⬆  Update to v{v}",
+        "upd_avail": "⬆ v{v} is available. Click to update",
+        "upd_latest": "✓ You have the latest version",
+        "upd_ask": "Update MediaTools from v{old} to v{v} ({mb} MB)?\n\nIt downloads, then MediaTools restarts by itself. Settings are kept. Unsaved changes in the Tag Editor are lost.",
+        "upd_busy": "Wait for the current task to finish, then update.",
+        "upd_title": "Updating MediaTools",
+        "upd_down": "Downloading v{v}…  {p}%",
+        "upd_restart": "Restarting…",
+        "upd_cancel": "Cancel",
+        "upd_failed": "The update failed. MediaTools was not changed.\n\n{err}",
+        "upd_source": "Running from source: update with git pull.",
         "sync_no_qr": "QR not available; type the code instead.",
+        "pc_heading": "Other PCs",
+        "pc_add": "+ Add PC",
+        "pc_add_t": "Add a PC",
+        "pc_none": "None yet. Click Add PC, then type the code shown in MediaTools on the other PC.",
+        "pc_add_q": "On the other PC, open MediaTools → Sync and choose a music folder.\nThen type the code shown there:",
+        "pc_bad_code": "That isn't a valid code. It has 16 characters, like ABCD-EFGH-JKLM-NPQR.",
+        "pc_searching": "Looking for the PC on the network…",
+        "pc_ip_q": "Couldn't find that PC automatically. Check the code, or type\nthe PC address shown there (for example 192.168.1.20):",
+        "pc_added": "Added. Press Sync to start.",
+        "pc_sync": "⟳  Sync",
+        "pc_stop": "Stop",
+        "pc_remove": "Remove",
+        "pc_remove_q": "Remove {name} from the list? No songs are deleted.",
+        "pc_need_folder": "Choose a music folder on this PC first.",
+        "pc_connecting": "Connecting…",
+        "pc_comparing": "Comparing songs…",
+        "pc_progress": "{i}/{n}  {name}",
+        "pc_done": "✓ {got} songs received, {sent} sent",
+        "pc_uptodate": "✓ Already up to date",
+        "pc_failed": "{got} received, {sent} sent, {fail} failed. Sync again to retry.",
+        "pc_stopped": "Stopped. {got} received, {sent} sent.",
+        "pc_blocked": " · that PC doesn't accept songs",
+        "pc_e_offline": "Not reachable. Is MediaTools open there, with sync allowed?",
+        "pc_e_pairing": "The code was rejected. Remove this PC and add it with the new code.",
+        "pc_e_folder": "The music folder on that PC can't be found.",
+        "pc_e_nofolder": "The music folder on this PC can't be found.",
+        "pc_e_self": "That is this PC's own code. Type the code from the other PC.",
+        "pc_e_reply": "Unexpected answer from that PC. Update MediaTools on both PCs.",
         # setup
         "setup_heading": "First-time Setup",
         "setup_desc": "The app will download these tools to:\n{dir}",
@@ -258,18 +297,18 @@ STRINGS = {
     },
     "id": {
         # phone sync
-        "tab_sync": "  Sync HP  ",
-        "sync_heading": "Sync musik dengan SkinPlayer di HP",
-        "sync_sub": "Taruh file MP3, FLAC, WAV, M4A, AAC, OGG atau OPUS di folder ini, lalu tekan Sync.\nHP dan PC harus di jaringan yang sama.",
+        "tab_sync": "  Sync  ",
+        "sync_heading": "Sync musik dengan HP dan PC lain",
+        "sync_sub": "Taruh file MP3, FLAC, WAV, M4A, AAC, OGG atau OPUS di folder ini, lalu tekan Sync.\nSemua perangkat harus di jaringan yang sama.",
         "sync_folder": "Folder musik:",
         "sync_none": "(belum dipilih)",
-        "sync_on": "Izinkan HP saya sync",
-        "sync_receive": "Tambahkan lagu baru dari HP ke folder ini",
-        "sync_pair": "Di SkinPlayer: Setelan → Sync PC → Pindai QR.\nAtau ketik kode ini:",
+        "sync_on": "Izinkan perangkat saya sync",
+        "sync_receive": "Terima lagu baru dari perangkat itu ke folder ini",
+        "sync_pair": "Di SkinPlayer: Setelan → Sync PC → Pindai QR.\nDi PC lain: MediaTools → Sync → Tambah PC.\nKode PC ini:",
         "sync_addr": "Alamat PC: {ip}",
-        "sync_newcode": "Kode baru (putuskan semua HP)",
-        "sync_newcode_q": "HP yang sudah terhubung harus memindai kode baru. Lanjutkan?",
-        "sync_btn": "⟳  Sync sekarang",
+        "sync_newcode": "Kode baru (putuskan semua perangkat)",
+        "sync_newcode_q": "HP dan PC yang sudah terhubung harus memakai kode baru. Lanjutkan?",
+        "sync_btn": "⟳  Sync HP",
         "sync_off": "Mati. Pilih folder musik untuk mulai.",
         "sync_count": "{n} lagu di folder",
         "sync_wait_phone": "Menunggu HP. Buka SkinPlayer di HP.",
@@ -277,18 +316,56 @@ STRINGS = {
         "sync_sent": "Permintaan sync terkirim. Cek HP Anda.",
         "sync_sent_later": "Permintaan sync disimpan. Mulai saat SkinPlayer dibuka di HP.",
         "sync_r_asking": "{dev}: menunggu persetujuan di HP ({n} lagu ke HP, {up} ke PC ini)",
-        "sync_r_running": "{dev}: menyalin ({n} lagu ke HP, {up} ke PC ini)…",
+        "sync_r_running": "{dev}: menyalin ({n} lagu dari PC ini, {up} ke PC ini)…",
         "sync_r_uptodate": "✓ {dev}: sudah sama, tidak ada yang baru",
-        "sync_r_done": "✓ {dev}: {ok} lagu disalin ke HP, {up} ke PC ini",
-        "sync_r_failed": "{dev}: {ok} lagu disalin ke HP, {up} ke PC ini, {fail} gagal. Sync lagi untuk mengulang.",
+        "sync_r_done": "✓ {dev}: {ok} lagu disalin dari PC ini, {up} ke PC ini",
+        "sync_r_failed": "{dev}: {ok} lagu disalin dari PC ini, {up} ke PC ini, {fail} gagal. Sync lagi untuk mengulang.",
         "sync_r_declined": "{dev}: nanti saja",
         "sync_err": "Sync tidak bisa dimulai: {err}\nApakah MediaTools sudah terbuka di jendela lain?",
+        "upd_btn": "⬆  Update ke v{v}",
+        "upd_avail": "⬆ v{v} tersedia. Klik untuk update",
+        "upd_latest": "✓ Sudah versi terbaru",
+        "upd_ask": "Update MediaTools dari v{old} ke v{v} ({mb} MB)?\n\nSetelah diunduh, MediaTools terbuka ulang sendiri. Pengaturan tetap tersimpan. Perubahan di Edit Tag yang belum disimpan akan hilang.",
+        "upd_busy": "Tunggu proses yang sedang berjalan selesai, lalu update.",
+        "upd_title": "Update MediaTools",
+        "upd_down": "Mengunduh v{v}…  {p}%",
+        "upd_restart": "Membuka ulang…",
+        "upd_cancel": "Batal",
+        "upd_failed": "Update gagal. MediaTools tidak berubah.\n\n{err}",
+        "upd_source": "Dijalankan dari source: update dengan git pull.",
         "sync_no_qr": "QR tidak tersedia; ketik kodenya saja.",
+        "pc_heading": "PC lain",
+        "pc_add": "+ Tambah PC",
+        "pc_add_t": "Tambah PC",
+        "pc_none": "Belum ada. Klik Tambah PC, lalu ketik kode yang tampil di MediaTools PC lain.",
+        "pc_add_q": "Di PC lain, buka MediaTools → Sync dan pilih folder musik.\nLalu ketik kode yang tampil di sana:",
+        "pc_bad_code": "Kode tidak valid. Kodenya 16 karakter, contoh ABCD-EFGH-JKLM-NPQR.",
+        "pc_searching": "Mencari PC di jaringan…",
+        "pc_ip_q": "PC itu tidak ditemukan otomatis. Periksa kodenya, atau ketik\nalamat PC yang tampil di sana (contoh 192.168.1.20):",
+        "pc_added": "Ditambahkan. Tekan Sync untuk mulai.",
+        "pc_sync": "⟳  Sync",
+        "pc_stop": "Stop",
+        "pc_remove": "Hapus",
+        "pc_remove_q": "Hapus {name} dari daftar? Tidak ada lagu yang dihapus.",
+        "pc_need_folder": "Pilih folder musik di PC ini dulu.",
+        "pc_connecting": "Menghubungkan…",
+        "pc_comparing": "Membandingkan lagu…",
+        "pc_progress": "{i}/{n}  {name}",
+        "pc_done": "✓ {got} lagu diterima, {sent} dikirim",
+        "pc_uptodate": "✓ Sudah sama, tidak ada yang baru",
+        "pc_failed": "{got} diterima, {sent} dikirim, {fail} gagal. Sync lagi untuk mengulang.",
+        "pc_stopped": "Dihentikan. {got} diterima, {sent} dikirim.",
+        "pc_blocked": " · PC itu tidak menerima lagu",
+        "pc_e_offline": "Tidak terjangkau. Apakah MediaTools terbuka di sana dan sync diizinkan?",
+        "pc_e_pairing": "Kode ditolak. Hapus PC ini lalu tambahkan lagi dengan kode baru.",
+        "pc_e_folder": "Folder musik di PC itu tidak ditemukan.",
+        "pc_e_nofolder": "Folder musik di PC ini tidak ditemukan.",
+        "pc_e_self": "Itu kode PC ini sendiri. Ketik kode dari PC lain.",
+        "pc_e_reply": "Jawaban PC itu tidak dikenali. Perbarui MediaTools di kedua PC.",
         "by": "by Sandy Mind",
         "about": "Tentang",
         "app_desc": "Konversi MP4 ke MP3, download video & playlist\ndari YouTube dan Spotify — langsung dari desktop.",
         "checking": "Memeriksa koneksi…",
-        "online": "✓ Tools tersedia",
         "offline": "Offline / tidak ada koneksi",
         "support": "☕  Dukung via Saweria",
         "support_qris": "▦  Dukung via QRIS",
@@ -697,6 +774,104 @@ def run_task(fn):
     threading.Thread(target=wrapper, daemon=True).start()
 
 
+# ── Update otomatis ──────────────────────────────────────────────────────────
+
+UPDATE = {"state": "", "info": None}    # state: checking / latest / new / offline
+
+
+def update_check():
+    UPDATE["state"] = "checking"
+
+    def run():
+        try:
+            UPDATE["info"] = updater.check(APP_VERSION, HEADERS)
+            UPDATE["state"] = "new" if UPDATE["info"] else "latest"
+        except Exception:
+            UPDATE["state"] = "offline"
+    threading.Thread(target=run, daemon=True).start()
+
+
+def start_update(parent):
+    info, exe = UPDATE["info"], updater.exe_path()
+    if not exe:
+        messagebox.showinfo("MediaTools", T("upd_source"), parent=parent)
+        return
+    if BUSY[0] > 0:
+        messagebox.showwarning(T("busy_t"), T("upd_busy"), parent=parent)
+        return
+    if not messagebox.askyesno("MediaTools", T("upd_ask", old=APP_VERSION, v=info["version"],
+                                               mb=round(info["size"] / 1048576)), parent=parent):
+        return
+    root = parent.winfo_toplevel()
+    while root.master:
+        root = root.master
+    win = tk.Toplevel(parent)
+    win.title(T("upd_title"))
+    win.configure(bg=SM_BG, padx=24, pady=18)
+    win.resizable(False, False)
+    win.transient(parent.winfo_toplevel())
+    win.attributes("-topmost", True)
+    label = tk.Label(win, text=T("upd_down", v=info["version"], p=0), bg=SM_BG, fg=SM_BLACK, font=(SM_FONT, 10))
+    label.pack(anchor="w")
+    bar = ttk.Progressbar(win, length=340, maximum=100)
+    bar.pack(pady=12)
+    st = {"p": 0, "cancel": False, "part": None, "err": None, "done": False}
+
+    def cancel():
+        st["cancel"] = True
+    btn = sm_btn(win, T("upd_cancel"), command=cancel, accent=False, padx=14, pady=4)
+    btn.pack(anchor="e")
+    win.protocol("WM_DELETE_WINDOW", cancel)
+    win.update_idletasks()
+    win.geometry(f"+{(win.winfo_screenwidth() - win.winfo_reqwidth()) // 2}+{(win.winfo_screenheight() - win.winfo_reqheight()) // 2}")
+    win.grab_set()
+
+    def run():
+        try:
+            st["part"] = updater.download(info, exe, HEADERS,
+                                          lambda got, size: st.update(p=int(got * 100 / size)), lambda: st["cancel"])
+        except Exception as e:
+            st["err"] = e
+        st["done"] = True
+
+    def fail(err):
+        win.destroy()
+        messagebox.showerror("MediaTools", T("upd_failed", err=err), parent=parent)
+        if parent.winfo_toplevel() is not root:
+            parent.winfo_toplevel().grab_set()
+
+    def tick():
+        if not st["done"]:
+            bar["value"] = st["p"]
+            label.config(text=T("upd_down", v=info["version"], p=st["p"]))
+            win.after(150, tick)
+        elif st["err"]:
+            fail(st["err"])
+        elif not st["part"]:
+            win.destroy()
+            if parent.winfo_toplevel() is not root:
+                parent.winfo_toplevel().grab_set()
+        else:
+            bar["value"] = 100
+            label.config(text=T("upd_restart"))
+            btn.config(state="disabled")
+            win.update()
+            if SYNC[0]:         # lepaskan port-nya untuk MediaTools yang baru
+                SYNC[0].stop()
+                SYNC[0] = None
+            try:
+                updater.install(st["part"], exe)
+            except OSError as e:
+                if os.path.exists(st["part"]):
+                    os.remove(st["part"])
+                sync_apply()
+                fail(e)
+                return
+            root.destroy()
+    run_task(run)
+    tick()
+
+
 # ── About Dialog (juga dipakai sebagai splash) ───────────────────────────────
 
 def show_about(parent, is_splash=False, on_close=None):
@@ -738,23 +913,27 @@ def show_about(parent, is_splash=False, on_close=None):
     ver_lbl.pack(pady=(4, 0))
 
     def check_version():
-        ver_var.set(T("checking"))
-        ver_lbl.config(fg="#888888")
+        """Status versi: terbaru / ada update (bisa diklik) / offline."""
+        if not win.winfo_exists():
+            return
+        if UPDATE["info"]:
+            ver_var.set(T("upd_avail", v=UPDATE["info"]["version"]))
+            ver_lbl.config(fg=SM_YELLOW, cursor="hand2", font=(SM_FONT, 9, "bold", "underline"))
+            ver_lbl.bind("<Button-1>", lambda _: start_update(win))
+            return
+        if UPDATE["state"] == "checking":
+            ver_var.set(T("checking"))
+            ver_lbl.config(fg="#888888")
+            win.after(300, check_version)
+        elif UPDATE["state"] == "latest":
+            ver_var.set(T("upd_latest"))
+            ver_lbl.config(fg=SM_YELLOW)
+        else:
+            ver_var.set(T("offline"))
+            ver_lbl.config(fg="#888888")
 
-        def run():
-            try:
-                req = urllib.request.Request(
-                    "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest",
-                    headers=HEADERS)
-                with urllib.request.urlopen(req, timeout=8):
-                    pass
-                ver_var.set(T("online"))
-                ver_lbl.config(fg=SM_YELLOW)
-            except Exception:
-                ver_var.set(T("offline"))
-                ver_lbl.config(fg="#555555")
-        threading.Thread(target=run, daemon=True).start()
-
+    if UPDATE["state"] != "checking" and not UPDATE["info"]:
+        update_check()
     win.after(300, check_version)
 
     tk.Label(win, text=T("app_desc"), bg=SM_BLACK, fg="#BBBBBB",
@@ -2273,6 +2452,178 @@ def sync_apply():
         SYNC_ERR[0] = str(e)
 
 
+PC_STATE = {}       # id PC -> {"text": fungsi, "color", "stop"}; tetap ada saat bahasa diganti
+
+
+def pc_connect(pc):
+    """Hubungi PC tersimpan; bila alamatnya berubah, cari lagi di jaringan."""
+    peer = phonesync.PeerClient(pc["ip"], pc["port"], pc["code"])
+    try:
+        pc["name"] = peer.hello()
+        return peer
+    except phonesync.PeerError as e:
+        found = [a for a in phonesync.discover(pc["code"]) if a != (pc["ip"], pc["port"])]
+        if not found:
+            raise e
+    pc["ip"], pc["port"] = found[0]
+    peer = phonesync.PeerClient(pc["ip"], pc["port"], pc["code"])
+    pc["name"] = peer.hello()
+    return peer
+
+
+def pc_sync_run(pc, folder, own_id, state):
+    """Jalan di thread. Teks disimpan sebagai fungsi supaya ikut berganti bahasa."""
+    def show(color, key, **kw):
+        state.update(text=lambda: T(key, **kw), color=color)
+    try:
+        show("#2563eb", "pc_connecting")
+        old = (pc["ip"], pc["port"], pc["name"])
+        peer = pc_connect(pc)
+        if old != (pc["ip"], pc["port"], pc["name"]):
+            save_config(CONFIG)
+        show("#2563eb", "pc_comparing")
+        r = phonesync.sync_with(peer, folder, own_id, stop=state["stop"],
+                                progress=lambda i, n, name: show("#2563eb", "pc_progress", i=i, n=n, name=name[:60]))
+        key = ("pc_stopped" if r["stopped"] else "pc_failed" if r["fail"]
+               else "pc_done" if r["total"] else "pc_uptodate")
+        state["text"] = lambda: T(key, got=r["got"], sent=r["sent"], fail=r["fail"]) + (T("pc_blocked") if r["blocked"] else "")
+        state["color"] = SM_RED if r["fail"] else "#555555" if r["stopped"] else SM_GREEN
+    except phonesync.PeerError as e:
+        show(SM_RED, f"pc_e_{e}")
+    except Exception as e:
+        msg = str(e)
+        state.update(text=lambda: msg, color=SM_RED)
+    finally:
+        state["runs"] = state.get("runs", 0) + 1    # tanda bagi tab untuk menghitung ulang lagu
+        state["stop"] = None
+
+
+def build_pc_section(frame, count_songs):
+    box = tk.Frame(frame, bg=SM_BG)
+    head = tk.Frame(box, bg=SM_BG)
+    head.pack(fill="x")
+    tk.Label(head, text=T("pc_heading"), font=(SM_FONT, 11, "bold"), bg=SM_BG, fg=SM_BLACK).pack(side="left")
+    note = tk.Label(head, bg=SM_BG, fg="#555555", font=(SM_FONT, 9))
+    rows = tk.Frame(box, bg=SM_BG)
+    rows.pack(fill="x", pady=(4, 0))
+    live = []
+
+    def ui(fn):
+        try:
+            frame.after(0, fn)
+        except (tk.TclError, RuntimeError):
+            pass
+
+    def draw():
+        live.clear()
+        for w in rows.winfo_children():
+            w.destroy()
+        pcs = CONFIG.get("sync_pcs", [])
+        if not pcs:
+            tk.Label(rows, text=T("pc_none"), bg=SM_BG, fg="#555555", font=(SM_FONT, 9)).pack(anchor="w")
+        for pc in pcs:
+            r = tk.Frame(rows, bg=SM_BG)
+            r.pack(fill="x", pady=2)
+            tk.Button(r, text=T("pc_remove"), command=lambda pc=pc: remove(pc), bg=SM_BG, fg="#2563eb", relief="flat",
+                      bd=0, cursor="hand2", font=(SM_FONT, 9), activebackground=SM_BG).pack(side="right", padx=(8, 0))
+            b = sm_btn(r, T("pc_sync"), command=lambda pc=pc: press(pc), padx=10, pady=3)
+            b.pack(side="right")
+            name = tk.Label(r, bg=SM_BG, fg=SM_BLACK, font=(SM_FONT, 10, "bold"))
+            name.pack(side="left")
+            st = tk.Label(r, bg=SM_BG, font=(SM_FONT, 9), anchor="w", justify="left", wraplength=430)
+            st.pack(side="left", padx=10)
+            live.append([pc, name, b, st, PC_STATE.get(pc["id"], {}).get("runs", 0)])
+
+    def press(pc):
+        state = PC_STATE.setdefault(pc["id"], {"stop": None})
+        if state["stop"]:
+            state["stop"].set()
+            return
+        folder = CONFIG.get("sync_folder")
+        if not folder:
+            messagebox.showwarning("MediaTools", T("pc_need_folder"))
+            return
+        own = phonesync.SyncServer(folder, "").folder_id()
+        state["stop"] = threading.Event()
+        run_task(lambda: pc_sync_run(pc, folder, own, state))
+
+    def remove(pc):
+        if messagebox.askyesno("MediaTools", T("pc_remove_q", name=pc["name"])):
+            state = PC_STATE.pop(pc["id"], None)
+            if state and state["stop"]:
+                state["stop"].set()
+            CONFIG["sync_pcs"] = [x for x in CONFIG.get("sync_pcs", []) if x is not pc]
+            save_config(CONFIG)
+            draw()
+
+    def add():
+        text = simpledialog.askstring(T("pc_add_t"), T("pc_add_q"), parent=frame)
+        if not text:
+            return
+        code = phonesync.clean_code(text)
+        if not code:
+            messagebox.showwarning("MediaTools", T("pc_bad_code"))
+        elif code == CONFIG.get("sync_code"):
+            messagebox.showwarning("MediaTools", T("pc_e_self"))
+        else:
+            find(code, None)
+
+    def find(code, ip):
+        btn_add.config(state="disabled")
+        note.config(text=T("pc_searching"), fg="#555555")
+
+        def run():
+            err, pc = None, None
+            found = [(ip, phonesync.PORT)] if ip else phonesync.discover(code)
+            if found:
+                try:
+                    peer = phonesync.PeerClient(*found[0], code)
+                    pc = {"name": peer.hello(), "code": code, "ip": found[0][0], "port": found[0][1]}
+                    pc["id"] = phonesync.sign(code, "PC")[:16]
+                except phonesync.PeerError as e:
+                    err = f"pc_e_{e}"
+
+            def done():
+                btn_add.config(state="normal")
+                note.config(text="")
+                if pc:
+                    CONFIG["sync_pcs"] = [x for x in CONFIG.get("sync_pcs", []) if x["id"] != pc["id"]] + [pc]
+                    save_config(CONFIG)
+                    PC_STATE[pc["id"]] = {"stop": None, "text": lambda: T("pc_added"), "color": SM_GREEN}
+                    draw()
+                elif err:
+                    messagebox.showerror("MediaTools", T(err))
+                else:
+                    addr = simpledialog.askstring(T("pc_add_t"), T("pc_ip_q"), parent=frame)
+                    if addr and addr.strip():
+                        find(code, addr.strip())
+            ui(done)
+        run_task(run)
+
+    def tick():
+        if not frame.winfo_exists():
+            return
+        for item in live:
+            pc, name, b, st, runs = item
+            state = PC_STATE.get(pc["id"], {})
+            busy = bool(state.get("stop"))
+            name.config(text=pc["name"])
+            b.config(text=T("pc_stop") if busy else T("pc_sync"))
+            if "text" in state:
+                st.config(text=state["text"](), fg=state["color"])
+            if state.get("runs", 0) != runs:
+                item[4] = state.get("runs", 0)
+                count_songs()
+        frame.after(400, tick)
+
+    btn_add = sm_btn(head, T("pc_add"), command=add, accent=False, padx=10, pady=3)
+    btn_add.pack(side="left", padx=10)
+    note.pack(side="left")
+    draw()
+    tick()
+    return box
+
+
 def build_sync_tab(nb):
     frame = ttk.Frame(nb, padding=20)
     tk.Label(frame, text=T("sync_heading"), font=(SM_FONT, 12, "bold"), bg=SM_BG, fg=SM_BLACK).pack(anchor="w")
@@ -2299,7 +2650,8 @@ def build_sync_tab(nb):
     addr_lbl = tk.Label(side, bg=SM_BG, fg="#555555", font=(SM_FONT, 9), justify="left", wraplength=360)
     addr_lbl.pack(anchor="w", pady=(0, 8))
 
-    status = tk.Label(frame, bg=SM_BG, fg="#555555", font=(SM_FONT, 10), justify="left", wraplength=700, anchor="w")
+    phone_row = tk.Frame(frame, bg=SM_BG)
+    status = tk.Label(phone_row, bg=SM_BG, fg="#555555", font=(SM_FONT, 10), justify="left", wraplength=540, anchor="w")
     shown = {"qr": None}
     pressed_note = [""]
     counted = [None]
@@ -2329,13 +2681,13 @@ def build_sync_tab(nb):
         try:
             import segno
             buf = io.BytesIO()
-            segno.make(text, error="m", micro=False).save(buf, kind="png", scale=5, border=2)
+            segno.make(text, error="m", micro=False).save(buf, kind="png", scale=4, border=2)
             img = tk.PhotoImage(data=base64.b64encode(buf.getvalue()))
             qr_lbl.config(image=img, text="")
             qr_lbl.image = img
         except ImportError:
             qr_lbl.config(text=T("sync_no_qr"), image="", font=(SM_FONT, 9), fg="#555555")
-        pair.pack(fill="x", pady=10, before=status)
+        pair.pack(fill="x", pady=(6, 0), before=phone_row)
 
     def refresh():
         folder_lbl.config(text=CONFIG.get("sync_folder") or T("sync_none"))
@@ -2419,9 +2771,12 @@ def build_sync_tab(nb):
                        font=(SM_FONT, 10)).pack(side="left", padx=(0, 16))
     tk.Button(side, text=T("sync_newcode"), command=renew, bg=SM_BG, fg="#2563eb", relief="flat", bd=0,
               cursor="hand2", font=(SM_FONT, 9), activebackground=SM_BG).pack(anchor="w")
-    status.pack(fill="x", pady=(10, 8))
-    btn = sm_btn(frame, T("sync_btn"), command=do_sync)
-    btn.pack(anchor="w")
+    phone_row.pack(fill="x", pady=(8, 0))
+    btn = sm_btn(phone_row, T("sync_btn"), command=do_sync, padx=12, pady=5)
+    btn.pack(side="left")
+    status.pack(side="left", padx=12)
+    tk.Frame(frame, bg=SM_GREY, height=2).pack(fill="x", pady=10)
+    build_pc_section(frame, count_songs).pack(fill="x")
 
     refresh()
     count_songs()
@@ -2448,6 +2803,18 @@ def build_ui(root, tab_index=0):
 
     lang_box = tk.Frame(header, bg=SM_BLACK, padx=1, pady=1)
     lang_box.pack(side="right", padx=(0, 10))
+
+    def show_update():
+        if not header.winfo_exists():
+            return
+        if UPDATE["info"]:
+            b = sm_btn(header, T("upd_btn", v=UPDATE["info"]["version"]), command=lambda: start_update(root),
+                       padx=10, pady=3)
+            b.config(bg=SM_BLACK, fg=SM_YELLOW, activebackground="#333333", activeforeground=SM_YELLOW)
+            b.pack(side="right", padx=(0, 10))
+        else:
+            header.after(1000, show_update)
+    show_update()
     nb = ttk.Notebook(ui)
 
     def switch_lang(code):
@@ -2487,11 +2854,13 @@ def main():
     root = tk.Tk()
     root.title("MediaTools — Sandy Mind")
     root.resizable(True, True)
-    root.geometry("800x640")
-    root.minsize(760, 600)
+    root.geometry("800x700")
+    root.minsize(760, 640)
     root.configure(bg=SM_BG)
 
     apply_sm_theme(root)
+    threading.Thread(target=updater.clean, daemon=True).start()
+    update_check()
     sync_apply()
     build_ui(root)
 
